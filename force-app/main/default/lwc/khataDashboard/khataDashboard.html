@@ -1,0 +1,643 @@
+<template>
+  <lightning-card title="Nyavanandi Wines">
+    <div class="page">
+      <template if:true={errorMessage}>
+        <div class="error" role="alert">{errorMessage}</div>
+      </template>
+      <template if:true={successMessage}>
+        <div class="slds-notify slds-notify_alert slds-alert_success" role="status">
+          {successMessage}
+        </div>
+      </template>
+
+      <header class="wine-brand" aria-label="Nyavanandi Wines customer ledger">
+        <div class="bottle-mark" aria-hidden="true">
+          <span class="wine-bottle bottle-green"></span>
+          <span class="wine-bottle bottle-ruby"></span>
+          <span class="wine-bottle bottle-green bottle-short"></span>
+        </div>
+        <div class="brand-wordmark">
+          <span class="brand-overline">NYAVANANDI</span>
+          <strong>WINES</strong>
+          <span class="brand-caption">CUSTOMER LEDGER</span>
+        </div>
+        <span class="brand-medallion" aria-hidden="true">NW</span>
+      </header>
+
+      <lightning-tabset>
+        <lightning-tab label="Find customer" value="find" onactive={handleTabActive}>
+          <div class="tab-content">
+            <p class="hint">Most active customers are shown first. Search by name or phone to find anyone.</p>
+            <div class="tab-toolbar">
+              <lightning-button
+                label="Refresh"
+                icon-name="utility:refresh"
+                onclick={handleRefresh}
+                disabled={loading}
+              ></lightning-button>
+            </div>
+            <lightning-input
+              type="search"
+              label="Customer name or phone"
+              value={searchTerm}
+              onchange={handleSearch}
+            ></lightning-input>
+            <lightning-button
+              class="add-customer"
+              variant="brand"
+              label="Add new customer"
+              onclick={openBorrower}
+            ></lightning-button>
+
+            <template if:false={selectedBorrower}>
+            <template if:true={showSimilarNameWarning}>
+              <div class="match-warning" role="status">
+                Several customers match this search. Check the name and phone number carefully before selecting.
+              </div>
+            </template>
+            <template if:true={searchResults.length}>
+              <div class="customer-list">
+                <template for:each={searchResults} for:item="customer">
+                  <article key={customer.contactId} class={customer.cardClass}>
+                    <lightning-button
+                      variant="base"
+                      label={customer.name}
+                      data-id={customer.contactId}
+                      onclick={selectBorrower}
+                    ></lightning-button>
+                    <span class={customer.statusClass}>{customer.statusLabel}</span>
+                    <p>{customer.mobile}</p>
+                    <span class="activity-count">{customer.activityCount} transactions</span>
+                    <strong>
+                      Due:
+                      <lightning-formatted-number
+                        value={customer.balance}
+                        format-style="currency"
+                        currency-code="INR"
+                      ></lightning-formatted-number>
+                    </strong>
+                  </article>
+                </template>
+              </div>
+            </template>
+            <template if:true={showNoResults}>
+              <p class="empty-state">No customer found. Tap “Add new customer”.</p>
+            </template>
+            <template if:true={showNoCustomers}>
+              <p class="empty-state">No customers saved yet. Tap “Add new customer”.</p>
+            </template>
+            </template>
+          </div>
+        </lightning-tab>
+
+        <lightning-tab label="All customers" value="customers" onactive={handleTabActive}>
+          <div class="tab-content">
+            <div class="tab-toolbar">
+              <p class="hint">Browse customers and their current amount due.</p>
+              <lightning-button
+                label="Refresh"
+                icon-name="utility:refresh"
+                onclick={handleRefresh}
+                disabled={loading}
+              ></lightning-button>
+            </div>
+            <lightning-combobox
+              label="Sort customers"
+              value={customerSort}
+              options={customerSortOptions}
+              onchange={handleCustomerSort}
+            ></lightning-combobox>
+            <template if:false={selectedBorrower}>
+              <template if:true={allCustomers.length}>
+                <div class="customer-directory" aria-label="All customers">
+                  <div class="customer-directory-header">
+                    <strong>Customer name</strong>
+                    <strong>Due amount</strong>
+                  </div>
+                  <template for:each={allCustomers} for:item="customer">
+                    <div class="customer-directory-row" key={customer.contactId}>
+                      <lightning-button
+                        variant="base"
+                        label={customer.name}
+                        data-id={customer.contactId}
+                        onclick={selectBorrower}
+                      ></lightning-button>
+                      <lightning-formatted-number
+                        value={customer.dueAmount}
+                        format-style="currency"
+                        currency-code="INR"
+                      ></lightning-formatted-number>
+                    </div>
+                  </template>
+                </div>
+              </template>
+              <template if:false={allCustomers.length}>
+                <p class="empty-state">No customers saved yet.</p>
+              </template>
+            </template>
+          </div>
+        </lightning-tab>
+
+        <lightning-tab label="Open credit priority" value="due" onactive={handleTabActive}>
+          <div class="tab-content">
+            <div class="tab-toolbar">
+              <div class="priority-intro">
+                <span class="mini-bottle" aria-hidden="true"></span>
+                <p class="hint">Overdue credits with the most days overdue come first, followed by upcoming due dates.</p>
+              </div>
+              <lightning-button
+                label="Refresh"
+                icon-name="utility:refresh"
+                onclick={handleRefresh}
+                disabled={loading}
+              ></lightning-button>
+            </div>
+            <lightning-combobox
+              label="Filter open credits"
+              value={dueFilter}
+              options={dueFilterOptions}
+              onchange={handleDueFilter}
+            ></lightning-combobox>
+            <lightning-input
+              type="search"
+              label="Search open credits"
+              value={dueSearchTerm}
+              onchange={handleDueSearch}
+            ></lightning-input>
+            <template if:false={selectedBorrower}>
+            <div class="priority-customer-list">
+              <template for:each={dueCustomers} for:item="customer">
+                <article key={customer.contactId} class={customer.cardClass}>
+                  <lightning-button
+                    variant="base"
+                    label={customer.name}
+                    data-id={customer.contactId}
+                    onclick={selectBorrower}
+                  ></lightning-button>
+                  <span class={customer.statusClass}>{customer.statusLabel}</span>
+                  <p>{customer.mobile}</p>
+                  <div class="card-facts">
+                    <span class={customer.priorityClass}>{customer.priorityLabel}</span>
+                    <template if:true={customer.earliestDueDate}>
+                      <strong class={customer.dueDateClass}>
+                        {customer.dueDateLabel}:
+                        <lightning-formatted-number
+                          value={customer.earliestDueAmount}
+                          format-style="currency"
+                          currency-code="INR"
+                        ></lightning-formatted-number>
+                      </strong>
+                    </template>
+                    <template if:false={customer.earliestDueDate}>
+                      <span>No due date set for open credits</span>
+                    </template>
+                    <span>Oldest open credit from {customer.oldestCreditDate}:
+                      <lightning-formatted-number
+                        value={customer.oldestCreditBalance}
+                        format-style="currency"
+                        currency-code="INR"
+                      ></lightning-formatted-number>
+                    </span>
+                    <span>
+                      Total still due:
+                      <lightning-formatted-number
+                        value={customer.balance}
+                        format-style="currency"
+                        currency-code="INR"
+                      ></lightning-formatted-number>
+                    </span>
+                    <template if:true={customer.lastPaymentDate}>
+                      <span>
+                        Last paid {customer.lastPaymentDate}:
+                        <lightning-formatted-number
+                          value={customer.lastPaymentAmount}
+                          format-style="currency"
+                          currency-code="INR"
+                        ></lightning-formatted-number>
+                      </span>
+                    </template>
+                  </div>
+                </article>
+              </template>
+            </div>
+            <template if:false={dueCustomers.length}>
+              <p class="empty-state">No open credits match this filter and search.</p>
+            </template>
+            </template>
+          </div>
+        </lightning-tab>
+
+        <lightning-tab label="Internal" value="internal" onactive={handleTabActive}>
+          <div class="tab-content internal-content">
+            <p class="hint">Internal shop summary and payment settings.</p>
+            <div class="internal-grid">
+              <article class="internal-card">
+                <span>Amount to collect</span>
+                <strong>
+                  <lightning-formatted-number
+                    value={data.outstanding}
+                    format-style="currency"
+                    currency-code="INR"
+                  ></lightning-formatted-number>
+                </strong>
+                <small>Total currently outstanding from customers</small>
+              </article>
+              <article class="internal-card">
+                <span>Overdue amount</span>
+                <strong>
+                  <lightning-formatted-number
+                    value={data.overdue}
+                    format-style="currency"
+                    currency-code="INR"
+                  ></lightning-formatted-number>
+                </strong>
+                <small>Open credits past their due date</small>
+              </article>
+              <article class="internal-card">
+                <span>Customer of the month</span>
+                <template if:true={data.customerOfMonthName}>
+                  <strong>{data.customerOfMonthName}</strong>
+                  <small>
+                    Highest credit sales this month:
+                    <lightning-formatted-number
+                      value={data.customerOfMonthAmount}
+                      format-style="currency"
+                      currency-code="INR"
+                    ></lightning-formatted-number>
+                  </small>
+                </template>
+                <template if:false={data.customerOfMonthName}>
+                  <strong>Not available yet</strong>
+                  <small>No credit sales recorded this month</small>
+                </template>
+              </article>
+            </div>
+            <section class="internal-settings" aria-label="Download customer report">
+              <h2>Customer report</h2>
+              <p class="hint">Download an Excel workbook with a summary of total due, customer count, export time, balances, and ledger entries. The report is generated on this device and is not saved in Salesforce.</p>
+              <lightning-button
+                class="slds-m-top_small"
+                variant="brand"
+                label="Generate Excel report"
+                onclick={generateReport}
+                disabled={loading}
+              ></lightning-button>
+              <template if:true={reportDownloadUrl}>
+                <a
+                  class="slds-button slds-button_neutral slds-m-top_small"
+                  href={reportDownloadUrl}
+                  download={reportDownloadFileName}
+                  onclick={handleReportDownload}
+                >Download Excel report</a>
+              </template>
+            </section>
+            <section class="internal-settings" aria-label="UPI payment settings">
+              <h2>UPI ID setting</h2>
+              <p class="hint">Used to generate the payment QR and payment messages.</p>
+              <lightning-input
+                type="text"
+                label="UPI ID"
+                value={upiIdDraft}
+                maxlength="128"
+                onchange={handleUpiIdChange}
+              ></lightning-input>
+              <lightning-button
+                class="slds-m-top_small"
+                variant="brand"
+                label="Save UPI ID"
+                onclick={saveUpiId}
+                disabled={loading}
+              ></lightning-button>
+            </section>
+          </div>
+        </lightning-tab>
+      </lightning-tabset>
+
+      <template if:true={selectedBorrower}>
+        <section class="customer-details" aria-label="Customer details">
+          <div class="details-heading">
+            <div>
+              <h2>{selectedBorrower.name}</h2>
+              <p>{selectedBorrower.mobile}</p>
+              <span class={selectedStatus.statusClass}>{selectedStatus.statusLabel}</span>
+            </div>
+            <lightning-button label="Close" onclick={closeCustomer}></lightning-button>
+          </div>
+
+          <div class="summary-grid">
+            <div class="summary-box">
+              <span>Still due</span>
+              <strong>
+                <lightning-formatted-number
+                  value={selectedBorrower.balance}
+                  format-style="currency"
+                  currency-code="INR"
+                ></lightning-formatted-number>
+              </strong>
+            </div>
+            <div class="summary-box">
+              <span>Total credit</span>
+              <strong>
+                <lightning-formatted-number
+                  value={selectedBorrower.totalCredit}
+                  format-style="currency"
+                  currency-code="INR"
+                ></lightning-formatted-number>
+              </strong>
+            </div>
+            <div class="summary-box">
+              <span>Last payment</span>
+              <template if:true={selectedBorrower.lastPaymentDate}>
+                <strong>
+                  <lightning-formatted-number
+                    value={selectedBorrower.lastPaymentAmount}
+                    format-style="currency"
+                    currency-code="INR"
+                  ></lightning-formatted-number>
+                </strong>
+                <span>{selectedBorrower.lastPaymentDate}</span>
+              </template>
+              <template if:false={selectedBorrower.lastPaymentDate}>
+                <strong>None yet</strong>
+              </template>
+            </div>
+            <div class="summary-box">
+              <span>Oldest unpaid credit</span>
+              <template if:true={selectedBorrower.oldestCreditDate}>
+                <strong>{selectedBorrower.oldestCreditDate}</strong>
+                <span>
+                  <lightning-formatted-number
+                    value={selectedBorrower.oldestCreditBalance}
+                    format-style="currency"
+                    currency-code="INR"
+                  ></lightning-formatted-number>
+                </span>
+              </template>
+              <template if:false={selectedBorrower.oldestCreditDate}>
+                <strong>None</strong>
+              </template>
+            </div>
+          </div>
+
+          <div class="actions">
+            <lightning-button
+              variant="brand"
+              label="Add credit"
+              data-type="Credit Sale"
+              onclick={openEntry}
+            ></lightning-button>
+            <template if:true={hasPositiveBalance}>
+              <lightning-button
+                label="Add payment"
+                data-type="Payment"
+                onclick={openEntry}
+              ></lightning-button>
+            </template>
+            <lightning-button
+              label="Correction"
+              data-type="Adjustment"
+              onclick={openEntry}
+            ></lightning-button>
+            <template if:true={hasValidPhoneNumber}>
+              <a class="slds-button slds-button_neutral call-button" href={callUri}>Call</a>
+            </template>
+            <template if:true={hasPositiveBalance}>
+              <lightning-button label="Share" onclick={shareWithDevice}></lightning-button>
+              <template if:true={data.upiId}>
+                <lightning-button label="Copy QR" onclick={copyQr}></lightning-button>
+              </template>
+            </template>
+            <template if:true={canShare}>
+              <lightning-button
+                label="Share on WhatsApp"
+                onclick={shareBalance}
+              ></lightning-button>
+            </template>
+          </div>
+          <template if:true={hasPositiveBalance}>
+            <template if:true={data.upiId}>
+              <p class="hint">Share includes the QR when your phone supports image sharing. Copy QR copies it to your clipboard; Share on WhatsApp opens this customer's chat with the message drafted, then paste the QR and send.</p>
+            </template>
+            <template if:false={data.upiId}>
+              <p class="hint">No UPI ID is set up, so the message will be text only.</p>
+            </template>
+          </template>
+
+          <h3>All transactions</h3>
+          <template if:true={ledger.length}>
+            <div class="transaction-list">
+              <template for:each={transactionRows} for:item="entry">
+                <article key={entry.Id} class="transaction">
+                  <div class="transaction-heading">
+                    <div class="transaction-title">
+                      <span class={entry.typeClass}>{entry.displayType}</span>
+                      <span class="transaction-date">{entry.transactionDateDisplay}</span>
+                    </div>
+                    <div class="transaction-value">
+                      <strong class={entry.amountClass}>{entry.signedAmount}</strong>
+                      <span class="transaction-effect">{entry.balanceEffect}</span>
+                    </div>
+                  </div>
+                  <div class="transaction-balance" title="Pending balance after this transaction">
+                    <span>Pending after:</span>
+                    <strong>
+                      <lightning-formatted-number
+                        value={entry.balanceAfterTransaction}
+                        format-style="currency"
+                        currency-code="INR"
+                      ></lightning-formatted-number>
+                    </strong>
+                  </div>
+                  <template if:true={entry.Description__c}>
+                    <p class="transaction-description">{entry.Description__c}</p>
+                  </template>
+                  <template if:true={entry.Notes__c}>
+                    <p class="transaction-notes">{entry.Notes__c}</p>
+                  </template>
+                  <template if:true={entry.Due_Date__c}>
+                    <span class="transaction-due">Due date: {entry.Due_Date__c}</span>
+                  </template>
+                  <div class="transaction-audit">
+                    <span>Added by <strong>{entry.CreatedBy.Name}</strong> · {entry.createdDateDisplay}</span>
+                    <template if:true={entry.changedAfterCreation}>
+                      <span>Last edited by <strong>{entry.LastModifiedBy.Name}</strong> · {entry.modifiedDateDisplay}</span>
+                    </template>
+                  </div>
+                </article>
+              </template>
+            </div>
+          </template>
+          <template if:false={ledger.length}>
+            <p class="empty-state">No transactions yet.</p>
+          </template>
+        </section>
+      </template>
+    </div>
+
+    <template if:true={showBorrower}>
+      <section
+        role="dialog"
+        aria-modal="true"
+        aria-labelledby="new-customer-title"
+        class="slds-modal slds-fade-in-open"
+      >
+        <div class="slds-modal__container">
+          <header class="slds-modal__header">
+            <h2 id="new-customer-title">Add new customer</h2>
+          </header>
+          <div class="slds-modal__content slds-p-around_medium">
+            <lightning-input
+              label="Customer name"
+              data-field="name"
+              required={isNewContact}
+            ></lightning-input>
+            <lightning-input
+              type="tel"
+              label="Phone number"
+              data-field="mobile"
+              onchange={findMatch}
+            ></lightning-input>
+            <lightning-input
+              label="Village"
+              data-field="village"
+            ></lightning-input>
+            <lightning-input
+              type="number"
+              label="Age (years)"
+              data-field="age"
+              min="0"
+              max="120"
+              step="1"
+            ></lightning-input>
+            <template if:true={matches.length}>
+              <p class="hint">This number is already saved. Tap the customer to use that record.</p>
+              <template for:each={matches} for:item="match">
+                <lightning-button
+                  key={match.Id}
+                  label={match.Name}
+                  data-id={match.Id}
+                  onclick={chooseMatch}
+                ></lightning-button>
+              </template>
+            </template>
+            <template if:true={selectedContactName}>
+              <p>Using saved customer: {selectedContactName}</p>
+            </template>
+          </div>
+          <footer class="slds-modal__footer">
+            <lightning-button label="Cancel" onclick={closeBorrower}></lightning-button>
+            <lightning-button
+              variant="brand"
+              label="Save customer"
+              onclick={saveBorrower}
+            ></lightning-button>
+          </footer>
+        </div>
+      </section>
+      <div class="slds-backdrop slds-backdrop_open"></div>
+    </template>
+
+    <template if:true={showEntry}>
+      <section
+        role="dialog"
+        aria-modal="true"
+        aria-labelledby="new-entry-title"
+        class="slds-modal slds-fade-in-open"
+      >
+        <div class="slds-modal__container">
+          <header class="slds-modal__header">
+            <h2 id="new-entry-title">{entryTitle}</h2>
+          </header>
+          <div class="slds-modal__content slds-p-around_medium">
+            <lightning-input
+              type="number"
+              min="0.01"
+              step="0.01"
+              label="Amount (₹)"
+              value={paymentAmount}
+              onchange={handlePaymentAmountChange}
+              data-entry="amount"
+              required
+            ></lightning-input>
+            <template if:true={isCreditSale}>
+              <lightning-input
+                label="What was bought? (optional)"
+                data-entry="description"
+              ></lightning-input>
+              <lightning-input
+                type="date"
+                label="Due date (10 days from today)"
+                value={dueDateValue}
+                data-entry="dueDate"
+              ></lightning-input>
+              <p class="hint">Change the date if needed, or clear it if there is no due date.</p>
+            </template>
+            <template if:true={isPayment}>
+              <template if:true={hasNoDueBalance}>
+                <div
+                  class="slds-notify slds-notify_alert slds-alert_error slds-m-bottom_small"
+                  role="alert"
+                >
+                  No amount is currently due from this customer. A payment cannot be recorded.
+                </div>
+              </template>
+              <template if:true={hasPaymentOverpaymentWarning}>
+                <div
+                  class="slds-notify slds-notify_alert slds-alert_error slds-m-bottom_small"
+                  role="alert"
+                >
+                  Payment cannot exceed the current amount due of
+                  <lightning-formatted-number
+                    value={selectedBorrower.balance}
+                    format-style="currency"
+                    currency-code="INR"
+                  ></lightning-formatted-number>
+                  .
+                </div>
+              </template>
+              <template if:true={hasOpenPurchases}>
+                <lightning-combobox
+                  label="Apply payment to purchase (oldest open credit by default)"
+                  options={paymentPurchaseOptions}
+                  value={selectedPaymentPurchaseId}
+                  onchange={handlePaymentPurchaseChange}
+                  data-entry="appliedToEntryId"
+                ></lightning-combobox>
+              </template>
+              <template if:false={hasOpenPurchases}>
+                <p class="hint">No open credit remains. This payment will be recorded without a purchase allocation.</p>
+              </template>
+            </template>
+            <template if:true={isAdjustment}>
+              <lightning-combobox
+                label="Correction direction"
+                options={adjustmentOptions}
+                data-entry="direction"
+                required
+              ></lightning-combobox>
+              <lightning-textarea
+                label="Why is this correction needed?"
+                data-entry="reason"
+                required
+              ></lightning-textarea>
+            </template>
+          </div>
+          <footer class="slds-modal__footer">
+            <lightning-button label="Cancel" onclick={closeEntry}></lightning-button>
+            <lightning-button
+              variant="brand"
+              label={saveEntryLabel}
+              onclick={saveEntry}
+              disabled={isEntrySaveDisabled}
+            ></lightning-button>
+          </footer>
+        </div>
+      </section>
+      <div class="slds-backdrop slds-backdrop_open"></div>
+    </template>
+
+    <template if:true={loading}>
+      <lightning-spinner alternative-text="Loading"></lightning-spinner>
+    </template>
+  </lightning-card>
+</template>

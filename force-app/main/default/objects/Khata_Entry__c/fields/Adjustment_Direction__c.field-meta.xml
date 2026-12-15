@@ -1,0 +1,2 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<CustomField xmlns="http://soap.sforce.com/2006/04/metadata"><fullName>Adjustment_Direction__c</fullName><label>Adjustment Direction</label><type>Picklist</type><trackHistory>true</trackHistory><valueSet><valueSetDefinition><value><fullName>Increase</fullName><default>false</default><label>Increase</label></value><value><fullName>Decrease</fullName><default>false</default><label>Decrease</label></value></valueSetDefinition></valueSet></CustomField>
