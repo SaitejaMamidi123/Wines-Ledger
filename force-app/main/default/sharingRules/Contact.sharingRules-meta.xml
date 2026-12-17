@@ -1,0 +1,16 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<SharingRules xmlns="http://soap.sforce.com/2006/04/metadata">
+    <sharingCriteriaRules>
+        <fullName>Khata_Customers_Staff_Edit</fullName>
+        <accessLevel>Edit</accessLevel>
+        <label>Khata Customers Staff Edit</label>
+        <sharedTo>
+            <group>Khata_Staff_Contacts</group>
+        </sharedTo>
+        <criteriaItems>
+            <field>Khata_Customer__c</field>
+            <operation>equals</operation>
+            <value>true</value>
+        </criteriaItems>
+    </sharingCriteriaRules>
+</SharingRules>

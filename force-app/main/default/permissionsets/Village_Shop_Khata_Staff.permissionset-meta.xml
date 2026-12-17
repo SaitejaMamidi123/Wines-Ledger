@@ -2,7 +2,7 @@
 <PermissionSet xmlns="http://soap.sforce.com/2006/04/metadata">
 <label>Nyavanandi Wines Staff</label><description>Shared permissions for Sisi and Sunil. Assign manually to their existing org users.</description>
 <userPermissions><enabled>true</enabled><name>SendCustomNotifications</name></userPermissions>
-<classAccesses><apexClass>KhataController</apexClass><enabled>true</enabled></classAccesses><classAccesses><apexClass>KhataAssistantActions</apexClass><enabled>true</enabled></classAccesses>
+<classAccesses><apexClass>KhataShareController</apexClass><enabled>true</enabled></classAccesses><classAccesses><apexClass>KhataController</apexClass><enabled>true</enabled></classAccesses><classAccesses><apexClass>KhataAssistantActions</apexClass><enabled>true</enabled></classAccesses>
 <applicationVisibilities><application>Village_Shop_Khata</application><visible>true</visible></applicationVisibilities>
 <tabSettings><tab>Khata_Dashboard</tab><visibility>Visible</visibility></tabSettings><tabSettings><tab>standard-Contact</tab><visibility>Visible</visibility></tabSettings>
 <objectPermissions><object>Contact</object><allowRead>true</allowRead><allowCreate>true</allowCreate><allowEdit>true</allowEdit><viewAllRecords>true</viewAllRecords></objectPermissions>
@@ -13,4 +13,6 @@
 <fieldPermissions><field>Khata_Entry__c.Borrower__c</field><editable>true</editable><readable>true</readable></fieldPermissions>
 <fieldPermissions><field>Nyavanandi_Payment_Settings__c.UPI_ID__c</field><editable>true</editable><readable>true</readable></fieldPermissions><fieldPermissions><field>Nyavanandi_Payment_Settings__c.Config_Key__c</field><editable>true</editable><readable>true</readable></fieldPermissions>
 <fieldPermissions><field>Khata_Entry__c.Due_Date__c</field><editable>true</editable><readable>true</readable></fieldPermissions><fieldPermissions><field>Khata_Entry__c.Description__c</field><editable>true</editable><readable>true</readable></fieldPermissions><fieldPermissions><field>Khata_Entry__c.Notes__c</field><editable>true</editable><readable>true</readable></fieldPermissions><fieldPermissions><field>Khata_Entry__c.Adjustment_Direction__c</field><editable>true</editable><readable>true</readable></fieldPermissions><fieldPermissions><field>Khata_Entry__c.Adjustment_Reason__c</field><editable>true</editable><readable>true</readable></fieldPermissions><fieldPermissions><field>Khata_Entry__c.Applied_To_Entry__c</field><editable>true</editable><readable>true</readable></fieldPermissions>
+
+<pageAccesses><apexPage>KhataShare</apexPage><enabled>true</enabled></pageAccesses>
 </PermissionSet>

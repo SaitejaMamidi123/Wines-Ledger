@@ -1,0 +1,81 @@
+<apex:page controller="KhataShareController" showHeader="false" sidebar="false" standardStylesheets="false" cache="false" applyHtmlTag="false" applyBodyTag="false" docType="html-5.0">
+<html lang="en">
+<head>
+<meta name="viewport" content="width=device-width, initial-scale=1"/>
+<meta name="referrer" content="no-referrer"/>
+<title>Share | Nyavanandi Wines</title>
+<style>
+body{margin:0;background:#edf4fa;color:#17324c;font:16px/1.5 system-ui}
+main{max-width:440px;margin:20px auto;background:white;padding:22px;border-radius:16px}
+h1{font-size:22px;margin:0}canvas{display:block;width:220px;max-width:100%;margin:auto}
+button,a{display:block;box-sizing:border-box;text-align:center;width:100%;font:inherit;font-weight:600;border:0;border-radius:10px;background:#0868bb;color:white;padding:12px;margin-top:12px;text-decoration:none}
+a{background:#e6f2ff;color:#075694}#draft{white-space:pre-wrap;overflow-wrap:anywhere}
+[hidden]{display:none}
+</style>
+<apex:includeScript value="{!$Resource.KhataShareQr}"/>
+</head>
+<body><main>
+<h1>Nyavanandi Wines</h1>
+<p id="status" role="status">Preview unavailable. Return to Wines and tap Share again.</p>
+<div id="preview" hidden="hidden">
+<canvas id="qr" aria-label="UPI payment QR"></canvas>
+<div id="draft"><apex:outputText value="{!draft}" escape="true"/></div>
+<button id="share" type="button">Share</button>
+<a id="download" download="Nyavanandi-Wines-UPI.png">Download QR</a>
+<p>Check the recipient, attachment and caption before sending. Some apps omit the text. You can also download the QR and copy the message above.</p>
+</div>
+</main>
+<script>
+(function () {
+    const upi = '{!JSENCODE(upi)}';
+    if (!upi) return;
+    const get = id => document.getElementById(id);
+    const status = get('status');
+    status.textContent = 'Could not generate the QR. Return to Wines and retry.';
+    const code = qrcode(0, 'M');
+    code.addData('upi://pay?pa=' + encodeURIComponent(upi) + String.fromCharCode(38) + 'pn=Nyavanandi%20Wines' + String.fromCharCode(38) + 'cu=INR');
+    code.make();
+    const canvas = get('qr');
+    const size = code.getModuleCount();
+    canvas.width = canvas.height = (size + 8) * 8;
+    const ctx = canvas.getContext('2d');
+    ctx.fillStyle = 'white';
+    ctx.fillRect(0, 0, canvas.width, canvas.height);
+    ctx.fillStyle = 'black';
+    for (let r = 0; r !== size; r++) {
+        for (let c = 0; c !== size; c++) {
+            if (code.isDark(r,c)) ctx.fillRect((c+4)*8,(r+4)*8,8,8);
+        }
+    }
+    const png = canvas.toDataURL('image/png');
+    get('download').href = png;
+    const text = get('draft').textContent.trim();
+    const button = get('share');
+    button.textContent = text ? 'Share message + QR' : 'Share QR';
+    get('preview').hidden = false;
+    const help = 'Open this page in Chrome, or download the QR and attach it manually.';
+    status.textContent = 'Review before sharing';
+    if (typeof navigator.share !== 'function' || typeof File !== 'function') {
+        status.textContent = help;
+        button.hidden = true;
+        return;
+    }
+    button.onclick = async function () {
+        try {
+            const bytes = Uint8Array.from(atob(png.split(',')[1]), c => c.charCodeAt(0));
+            const files = [new File([bytes], 'Nyavanandi-Wines-UPI.png', {type:'image/png'})];
+            const payload = text ? {files,text} : {files};
+            if (navigator.canShare && !navigator.canShare(payload)) {
+                status.textContent = help;
+                return;
+            }
+            await navigator.share(payload);
+            status.textContent = 'Check your selected app to confirm sharing.';
+        } catch (error) {
+            status.textContent = error.name === 'AbortError' ? 'Sharing cancelled or no app available. Retry or download the QR.' : help;
+        }
+    };
+})();
+</script>
+</body></html>
+</apex:page>

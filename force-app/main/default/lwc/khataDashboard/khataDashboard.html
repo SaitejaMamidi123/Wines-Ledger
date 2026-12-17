@@ -274,7 +274,11 @@
             </div>
             <section class="internal-settings" aria-label="Download customer report">
               <h2>Customer report</h2>
-              <p class="hint">Download an Excel workbook with a summary of total due, customer count, export time, balances, and ledger entries. The report is generated on this device and is not saved in Salesforce.</p>
+              <p class="hint">All active staff receive the full Excel report daily at 1:00 AM IST.</p>
+              <lightning-button label="Send report now" data-action="email-report"
+                onclick={emailReport} disabled={loading}></lightning-button>
+              <p role="status">{reportEmailStatus}</p>
+              <p class="hint">Generate an Excel workbook with customer balances and ledger entries on this device.</p>
               <lightning-button
                 class="slds-m-top_small"
                 variant="brand"
@@ -288,7 +292,11 @@
                   href={reportDownloadUrl}
                   download={reportDownloadFileName}
                   onclick={handleReportDownload}
-                >Download Excel report</a>
+                >Share or download Excel report</a>
+                <template if:true={isAndroid}>
+                  <p class="hint">If nothing opens, copy this dashboard link into Chrome, sign in and generate the report again. The workbook stays on your device.</p>
+                  <input aria-label="Dashboard link for Chrome" readonly value={reportDashboardUrl} onclick={selectReportLink} />
+                </template>
               </template>
             </section>
             <section class="internal-settings" aria-label="UPI payment settings">
@@ -404,7 +412,12 @@
             <template if:true={hasPositiveBalance}>
               <lightning-button label="Share" onclick={shareWithDevice}></lightning-button>
               <template if:true={data.upiId}>
-                <lightning-button label="Copy QR" onclick={copyQr}></lightning-button>
+                <template lwc:if={isAndroid}>
+                  <lightning-button label="Share QR" onclick={shareQr}></lightning-button>
+                </template>
+                <template lwc:else>
+                  <lightning-button label="Copy QR" onclick={copyQr}></lightning-button>
+                </template>
               </template>
             </template>
             <template if:true={canShare}>
@@ -413,10 +426,30 @@
                 onclick={shareBalance}
               ></lightning-button>
             </template>
+            <lightning-button
+              label="Edit contact"
+              data-action="edit-contact"
+              onclick={openContactEditor}
+              disabled={loading}
+            ></lightning-button>
           </div>
           <template if:true={hasPositiveBalance}>
             <template if:true={data.upiId}>
-              <p class="hint">Share includes the QR when your phone supports image sharing. Copy QR copies it to your clipboard; Share on WhatsApp opens this customer's chat with the message drafted, then paste the QR and send.</p>
+              <template lwc:if={isAndroid}>
+                <p class="hint">Share sends the balance and QR to the app you choose. Check the attachment before sending. Share on WhatsApp opens this customer's text draft only. Use Share QR to send the image separately and select the same chat.</p>
+                <template lwc:if={showQrFallback}>
+                  <div role="status">{shareStatus}</div>
+                  <a class="slds-button slds-button_brand" href={sharePreviewUrl} target="_blank" rel="noopener noreferrer">Open in Chrome</a>
+                  <lightning-button label="Copy link" onclick={copyPreviewLink}></lightning-button>
+                  <p class="hint">If Salesforce opens its own browser, copy the link into Chrome. Sign in to Wines if asked, then tap Share. Link valid for 10 minutes. Do not send this staff link to customers.</p>
+                  <input data-preview-link="true" aria-label="Staff sharing link for Chrome" readonly value={sharePreviewUrl} onclick={selectReportLink} />
+                  <p class="hint">Alternatively, crop a screenshot of this QR and attach it manually.</p>
+                  <img src={qrImage} alt="UPI payment QR" style="display:block;width:100%;max-width:320px;margin:auto" />
+                </template>
+              </template>
+              <template lwc:else>
+                <p class="hint">Share includes the QR when your phone supports image sharing. Copy QR copies it to your clipboard; Share on WhatsApp opens this customer's chat with the message drafted, then paste the QR and send.</p>
+              </template>
             </template>
             <template if:false={data.upiId}>
               <p class="hint">No UPI ID is set up, so the message will be text only.</p>
@@ -473,6 +506,81 @@
         </section>
       </template>
     </div>
+
+    <template if:true={showContactEditor}>
+      <section
+        role="dialog"
+        aria-modal="true"
+        aria-labelledby="edit-contact-title"
+        class="slds-modal slds-fade-in-open"
+      >
+        <div class="slds-modal__container">
+          <header class="slds-modal__header">
+            <h2 id="edit-contact-title">Edit customer contact</h2>
+          </header>
+          <div class="slds-modal__content slds-p-around_medium">
+            <lightning-input
+              label="First name"
+              value={contactDraft.firstName}
+              data-contact-field="firstName"
+              onchange={handleContactFieldChange}
+            ></lightning-input>
+            <lightning-input
+              label="Last name"
+              value={contactDraft.lastName}
+              data-contact-field="lastName"
+              required
+              onchange={handleContactFieldChange}
+            ></lightning-input>
+            <lightning-input
+              type="tel"
+              label="Phone number"
+              value={contactDraft.mobile}
+              data-contact-field="mobile"
+              onchange={handleContactFieldChange}
+            ></lightning-input>
+            <lightning-input
+              label="Village"
+              value={contactDraft.village}
+              data-contact-field="village"
+              onchange={handleContactFieldChange}
+            ></lightning-input>
+            <lightning-input
+              type="number"
+              label="Age (years)"
+              value={contactDraft.age}
+              data-contact-field="age"
+              min="0"
+              max="120"
+              step="1"
+              onchange={handleContactFieldChange}
+            ></lightning-input>
+            <lightning-combobox
+              label="Preferred language"
+              value={contactDraft.language}
+              options={contactLanguageOptions}
+              data-contact-field="language"
+              onchange={handleContactFieldChange}
+            ></lightning-combobox>
+          </div>
+          <footer class="slds-modal__footer">
+            <lightning-button
+              label="Cancel"
+              onclick={closeContactEditor}
+              disabled={loading}
+            ></lightning-button>
+            <lightning-button
+              variant="brand"
+              label="Save contact"
+              data-action="save-contact"
+              onclick={saveContact}
+              disabled={loading}
+            ></lightning-button>
+          </footer>
+        </div>
+      </section>
+      <div class="slds-backdrop slds-backdrop_open"></div>
+    </template>
 
     <template if:true={showBorrower}>
       <section

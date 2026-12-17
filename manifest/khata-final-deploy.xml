@@ -2,8 +2,14 @@
 <Package xmlns="http://soap.sforce.com/2006/04/metadata">
     <types>
         <members>KhataAssistantActions</members>
+        <members>KhataContactEditService</members>
+        <members>KhataNotificationService</members>
         <members>KhataController</members>
         <members>KhataControllerTest</members>
+        <members>KhataReportEmail</members>
+        <members>KhataReportEmailTest</members>
+        <members>KhataShareController</members>
+        <members>KhataShareControllerTest</members>
         <name>ApexClass</name>
     </types>
     <types>
@@ -15,8 +21,16 @@
         <name>CustomApplication</name>
     </types>
     <types>
+        <members>Khata_Staff_Contacts</members>
+        <name>Group</name>
+    </types>
+    <types>
         <members>Khata_Staff_Activity</members>
         <name>CustomNotificationType</name>
+    </types>
+    <types>
+        <members>NotificationTypeConfig</members>
+        <name>NotificationTypeConfig</name>
     </types>
     <types>
         <members>Contact.Khata_Customer__c</members>
@@ -58,9 +72,15 @@
         <name>PermissionSet</name>
     </types>
     <types>
+        <members>Contact</members>
+        <name>SharingRules</name>
+    </types>
+    <types>
         <members>Khata_Entry__c.Adjustment_Details</members>
         <members>Khata_Entry__c.Positive_Amount</members>
         <name>ValidationRule</name>
     </types>
     <version>68.0</version>
+    <types><members>KhataShare</members><name>ApexPage</name></types>
+    <types><members>KhataShareQr</members><name>StaticResource</name></types>
 </Package>

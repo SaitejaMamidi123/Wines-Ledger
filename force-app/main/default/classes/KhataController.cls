@@ -54,6 +54,16 @@ public with sharing class KhataController {
         @AuraEnabled public String duplicateMessage;
     }
 
+    public class ContactEditDetails {
+        @AuraEnabled public Id contactId;
+        @AuraEnabled public String firstName;
+        @AuraEnabled public String lastName;
+        @AuraEnabled public String mobile;
+        @AuraEnabled public String village;
+        @AuraEnabled public Decimal age;
+        @AuraEnabled public String language;
+    }
+
     public class PaymentPurchaseOption {
         @AuraEnabled public Id entryId;
         @AuraEnabled public Date transactionDate;
@@ -105,6 +115,20 @@ public with sharing class KhataController {
         return digits;
     }
 
+    private static void requireKhataStaff() {
+        List<PermissionSetAssignment> assignments = [
+            SELECT Id
+            FROM PermissionSetAssignment
+            WHERE PermissionSet.Name = 'Village_Shop_Khata_Staff'
+                AND AssigneeId = :UserInfo.getUserId()
+                AND Assignee.IsActive = true
+            LIMIT 1
+        ];
+        if (assignments.isEmpty()) {
+            throw new AuraHandledException('Only active Khata staff can edit customer contacts.');
+        }
+    }
+
     @TestVisible
     private static String entryNotificationBody(
         String customerName,
@@ -132,41 +156,6 @@ public with sharing class KhataController {
     @TestVisible
     private static String customerNotificationBody(String customerName) {
         return 'New customer added: ' + customerName;
-    }
-
-    private static void notifyOtherStaff(String title, String body, Id targetId) {
-        Set<String> recipientIds = new Set<String>();
-        for (PermissionSetAssignment assignment : [
-            SELECT AssigneeId
-            FROM PermissionSetAssignment
-            WHERE PermissionSet.Name = 'Village_Shop_Khata_Staff'
-                AND Assignee.IsActive = true
-                AND AssigneeId != :UserInfo.getUserId()
-        ]) {
-            recipientIds.add(String.valueOf(assignment.AssigneeId));
-        }
-        if (recipientIds.isEmpty()) {
-            return;
-        }
-
-        List<CustomNotificationType> notificationTypes = [
-            SELECT Id
-            FROM CustomNotificationType
-            WHERE DeveloperName = 'Khata_Staff_Activity'
-            LIMIT 1
-        ];
-        if (notificationTypes.isEmpty()) {
-            throw new AuraHandledException(
-                'Staff notifications are not configured. Deploy the Khata notification type and try again.'
-            );
-        }
-
-        Messaging.CustomNotification notification = new Messaging.CustomNotification();
-        notification.setNotificationTypeId(notificationTypes[0].Id);
-        notification.setTitle(title.length() > 120 ? title.substring(0, 120) : title);
-        notification.setBody(body);
-        notification.setTargetId(targetId);
-        notification.send(recipientIds);
     }
 
     private static Boolean increasesBalance(Khata_Entry__c entry) {
@@ -519,6 +508,108 @@ public with sharing class KhataController {
     }
 
     @AuraEnabled
+    public static ContactEditDetails getContactDetails(Id contactId) {
+        requireKhataStaff();
+        if (contactId == null) {
+            throw new AuraHandledException('Select a customer to edit.');
+        }
+
+        List<Contact> contacts = [
+            SELECT Id, FirstName, LastName, MobilePhone, Village_Area__c,
+                Age__c, Preferred_Language__c
+            FROM Contact
+            WHERE Id = :contactId AND Khata_Customer__c = true
+            WITH USER_MODE
+            LIMIT 1
+        ];
+        if (contacts.isEmpty()) {
+            throw new AuraHandledException('Khata customer not found. Refresh and try again.');
+        }
+
+        ContactEditDetails details = new ContactEditDetails();
+        details.contactId = contacts[0].Id;
+        details.firstName = contacts[0].FirstName;
+        details.lastName = contacts[0].LastName;
+        details.mobile = contacts[0].MobilePhone;
+        details.village = contacts[0].Village_Area__c;
+        details.age = contacts[0].Age__c;
+        details.language = contacts[0].Preferred_Language__c;
+        return details;
+    }
+
+    @AuraEnabled
+    public static void saveContactDetails(
+        Id contactId,
+        String firstName,
+        String lastName,
+        String mobile,
+        String village,
+        Decimal age,
+        String language
+    ) {
+        requireKhataStaff();
+        if (contactId == null || String.isBlank(lastName)) {
+            throw new AuraHandledException('Customer name is required.');
+        }
+        if (age != null && (age < 0 || age > 120 || age != age.round(System.RoundingMode.DOWN))) {
+            throw new AuraHandledException('Age must be a whole number between 0 and 120.');
+        }
+        if (
+            String.isNotBlank(language) &&
+            !new Set<String>{ 'Hindi', 'English', 'Other' }.contains(language)
+        ) {
+            throw new AuraHandledException('Select a valid preferred language.');
+        }
+
+        if (
+            !Schema.SObjectType.Contact.fields.FirstName.isUpdateable() ||
+            !Schema.SObjectType.Contact.fields.LastName.isUpdateable() ||
+            !Schema.SObjectType.Contact.fields.MobilePhone.isUpdateable() ||
+            !Schema.SObjectType.Contact.fields.Village_Area__c.isUpdateable() ||
+            !Schema.SObjectType.Contact.fields.Age__c.isUpdateable() ||
+            !Schema.SObjectType.Contact.fields.Preferred_Language__c.isUpdateable() ||
+            !Schema.SObjectType.Contact.fields.Normalized_Mobile__c.isUpdateable()
+        ) {
+            throw new AuraHandledException('You do not have field access to edit this customer.');
+        }
+
+        List<Contact> contacts = [
+            SELECT Id, Khata_Customer__c
+            FROM Contact
+            WHERE Id = :contactId AND Khata_Customer__c = true
+            WITH USER_MODE
+            LIMIT 1
+        ];
+        if (contacts.isEmpty()) {
+            throw new AuraHandledException('Khata customer not found. Refresh and try again.');
+        }
+
+        String normalizedMobile = normalizeMobile(mobile);
+        if (normalizedMobile != null) {
+            List<Contact> duplicateContacts = [
+                SELECT Id
+                FROM Contact
+                WHERE Normalized_Mobile__c = :normalizedMobile AND Id != :contactId
+                WITH USER_MODE
+                LIMIT 1
+            ];
+            if (!duplicateContacts.isEmpty()) {
+                throw new AuraHandledException('This phone number already belongs to another customer.');
+            }
+        }
+
+        Contact contact = contacts[0];
+        contact.FirstName = String.isBlank(firstName) ? null : firstName.trim();
+        contact.LastName = lastName.trim();
+        contact.MobilePhone = String.isBlank(mobile) ? null : mobile.trim();
+        contact.Normalized_Mobile__c = normalizedMobile;
+        contact.Village_Area__c = String.isBlank(village) ? null : village.trim();
+        contact.Age__c = age;
+        contact.Preferred_Language__c = String.isBlank(language) ? null : language;
+        KhataContactEditService.updateKhataContact(contact);
+    }
+
+    @AuraEnabled
     public static BorrowerResult saveBorrower(
         Id existingContactId,
         String firstName,
@@ -606,7 +697,7 @@ public with sharing class KhataController {
                 WITH USER_MODE
                 LIMIT 1
             ].Name;
-            notifyOtherStaff(
+            KhataNotificationService.notifyOtherStaff(
                 'New customer',
                 customerNotificationBody(savedCustomerName),
                 contact.Id
@@ -736,7 +827,7 @@ public with sharing class KhataController {
                 : entryType == 'Opening Balance'
                     ? 'Opening balance recorded'
                     : 'Balance correction';
-        notifyOtherStaff(
+        KhataNotificationService.notifyOtherStaff(
             notificationTitle,
             entryNotificationBody(borrowers[0].Name, entryType, amount, adjustmentDirection),
             entry.Id
@@ -792,6 +883,11 @@ public with sharing class KhataController {
             WITH USER_MODE
             ORDER BY CreatedDate DESC, Transaction_Date__c DESC
         ];
+    }
+
+    @AuraEnabled
+    public static Integer sendReportNow() {
+        return KhataReportEmail.sendReport();
     }
 
     @AuraEnabled

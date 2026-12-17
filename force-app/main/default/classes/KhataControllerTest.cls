@@ -113,6 +113,10 @@ private class KhataControllerTest {
         );
 
         System.runAs(getStaffUser()) {
+            Set<String> recipientIds = KhataNotificationService.otherStaffRecipientIds();
+            System.assert(recipientIds.contains(String.valueOf(otherStaff.Id)));
+            System.assert(!recipientIds.contains(String.valueOf(getStaffUser().Id)));
+
             Test.startTest();
             KhataController.BorrowerResult result = KhataController.saveBorrower(
                 null,
@@ -158,6 +162,73 @@ private class KhataControllerTest {
                 [SELECT COUNT() FROM Khata_Entry__c WHERE Id = :entryId AND Borrower__c = :result.contactId]
             );
         }
+    }
+
+    @IsTest
+    static void staffCanEditKhataContactOwnedByAnotherStaffUser() {
+        Profile standardProfile = [
+            SELECT Id
+            FROM Profile
+            WHERE Name = 'Standard User'
+            LIMIT 1
+        ];
+        User otherStaff = new User(
+            Alias = 'khataedt',
+            Email = 'khata.editor@example.com',
+            EmailEncodingKey = 'UTF-8',
+            LastName = 'Khata Editor',
+            LanguageLocaleKey = 'en_US',
+            LocaleSidKey = 'en_US',
+            ProfileId = standardProfile.Id,
+            TimeZoneSidKey = 'America/Los_Angeles',
+            Username = 'khata.editor.' + String.valueOf(DateTime.now().getTime()) + '@example.com'
+        );
+        insert otherStaff;
+
+        PermissionSet staffPermission = [
+            SELECT Id
+            FROM PermissionSet
+            WHERE Name = 'Village_Shop_Khata_Staff'
+            LIMIT 1
+        ];
+        insert new PermissionSetAssignment(
+            AssigneeId = otherStaff.Id,
+            PermissionSetId = staffPermission.Id
+        );
+
+        Contact contact;
+        System.runAs(getStaffUser()) {
+            contact = new Contact(LastName = 'Owned By Other Staff', Khata_Customer__c = true);
+            insert contact;
+        }
+
+        System.runAs(otherStaff) {
+            KhataController.ContactEditDetails details =
+                KhataController.getContactDetails(contact.Id);
+            System.assertEquals('Owned By Other Staff', details.lastName);
+            KhataController.saveContactDetails(
+                contact.Id,
+                'Updated',
+                'Edited By Staff',
+                '98765 43210',
+                'Updated Village',
+                26,
+                'English'
+            );
+        }
+
+        Contact updatedContact = [
+            SELECT FirstName, LastName, MobilePhone, Village_Area__c, Age__c,
+                Preferred_Language__c
+            FROM Contact
+            WHERE Id = :contact.Id
+        ];
+        System.assertEquals('Updated', updatedContact.FirstName);
+        System.assertEquals('Edited By Staff', updatedContact.LastName);
+        System.assertEquals('98765 43210', updatedContact.MobilePhone);
+        System.assertEquals('Updated Village', updatedContact.Village_Area__c);
+        System.assertEquals(26, updatedContact.Age__c);
+        System.assertEquals('English', updatedContact.Preferred_Language__c);
     }
 
     @IsTest

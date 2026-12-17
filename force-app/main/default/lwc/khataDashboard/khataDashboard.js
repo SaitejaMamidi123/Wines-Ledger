@@ -7,8 +7,11 @@ import getOpenPurchases from '@salesforce/apex/KhataController.getOpenPurchases'
 import getLedger from '@salesforce/apex/KhataController.getLedger';
 import createEntry from '@salesforce/apex/KhataController.createEntry';
 import saveBorrowerRecord from '@salesforce/apex/KhataController.saveBorrower';
+import getContactDetails from '@salesforce/apex/KhataController.getContactDetails';
+import saveContactDetails from '@salesforce/apex/KhataController.saveContactDetails';
 import saveUpiIdSetting from '@salesforce/apex/KhataController.saveUpiId';
 import getCustomerReport from '@salesforce/apex/KhataController.getCustomerReport';
+import sendReportNow from '@salesforce/apex/KhataController.sendReportNow';
 import { createCustomerReportXlsx } from './reportWorkbook';
 
 const blankData = {
@@ -39,7 +42,9 @@ export default class KhataDashboard extends NavigationMixin(LightningElement) {
   loading = false;
   errorMessage = '';
   showBorrower = false;
+  showContactEditor = false;
   showEntry = false;
+  contactDraft = {};
   selectedContactId;
   selectedContactName = '';
   selectedBorrower;
@@ -52,11 +57,30 @@ export default class KhataDashboard extends NavigationMixin(LightningElement) {
   reportDownloadUrl;
   reportDownloadFileName = '';
   reportBlob;
+  get isAndroid() {
+    return /Android/i.test(navigator.userAgent);
+  }
+
+  get reportDashboardUrl() {
+    return window.location.origin + '/lightning/n/Khata_Dashboard';
+  }
+
+  selectReportLink(event) {
+    event.target.select();
+  }
+
   savingEntry = false;
 
   adjustmentOptions = [
     { label: 'Increase balance', value: 'Increase' },
     { label: 'Decrease balance', value: 'Decrease' }
+  ];
+
+  contactLanguageOptions = [
+    { label: 'Select a language', value: '' },
+    { label: 'Hindi', value: 'Hindi' },
+    { label: 'English', value: 'English' },
+    { label: 'Other', value: 'Other' }
   ];
 
   dueFilterOptions = [
@@ -532,6 +556,22 @@ export default class KhataDashboard extends NavigationMixin(LightningElement) {
     }
   }
 
+  reportEmailStatus = '';
+
+  async emailReport() {
+    if (this.loading) return;
+    this.loading = true;
+    this.reportEmailStatus = 'Sending report to staff…';
+    try {
+      const count = await sendReportNow();
+      this.reportEmailStatus = `Report queued for ${count} staff email(s).`;
+    } catch (error) {
+      this.reportEmailStatus = error.body?.message || 'Could not send the report. Please try again.';
+    } finally {
+      this.loading = false;
+    }
+  }
+
   async generateReport() {
     this.loading = true;
     this.errorMessage = '';
@@ -547,7 +587,7 @@ export default class KhataDashboard extends NavigationMixin(LightningElement) {
       this.reportBlob = workbook;
       this.reportDownloadUrl = URL.createObjectURL(workbook);
       this.reportDownloadFileName = `Nyavanandi-Wines-Customer-Report-${this.toDateKey(exportedAt)}.xlsx`;
-      this.successMessage = `Report ready for ${customers.length} customers. Tap Download Excel report to save it to your device. It is not stored in Salesforce.`;
+      this.successMessage = `Report ready for ${customers.length} customers. Tap Share or download Excel report. No copy is saved in Salesforce.`;
     } catch (error) {
       if (this.reportDownloadUrl) {
         URL.revokeObjectURL(this.reportDownloadUrl);
@@ -561,44 +601,43 @@ export default class KhataDashboard extends NavigationMixin(LightningElement) {
   }
 
   async handleReportDownload(event) {
-    const hasMobileUserAgent = /Android|iPhone|iPad|iPod/i.test(
-      navigator.userAgent
-    );
+    const userAgent = navigator.userAgent || '';
+    const hasMobileUserAgent = /iPhone|iPad|iPod|Android/i.test(userAgent);
     const isIPadDesktopMode =
       navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1;
     if (!hasMobileUserAgent && !isIPadDesktopMode) {
       return;
     }
 
-    if (
-      !this.reportBlob ||
-      typeof navigator.share !== 'function' ||
-      typeof navigator.canShare !== 'function' ||
-      typeof File !== 'function'
-    ) {
-      return;
-    }
-
-    const file = new File([this.reportBlob], this.reportDownloadFileName, {
-      type: this.reportBlob.type
-    });
-    const shareData = {
-      files: [file],
-      title: 'Nyavanandi Wines Customer Report'
-    };
-    if (!navigator.canShare(shareData)) {
-      return;
-    }
-
-    event.preventDefault();
+    if (!this.reportBlob) return;
     try {
-      await navigator.share(shareData);
-      this.successMessage =
-        'Report shared. On iPhone or iPad, choose Save to Files to keep a copy.';
+      if (typeof navigator.share === 'function' && typeof File === 'function') {
+        const file = new File([this.reportBlob], this.reportDownloadFileName, {
+          type: this.reportBlob.type
+        });
+        const data = { files: [file], title: 'Nyavanandi Wines Customer Report' };
+        if (typeof navigator.canShare === 'function' && navigator.canShare(data)) {
+          event.preventDefault();
+          await navigator.share(data);
+          this.successMessage =
+            'Report shared. Choose an app such as WhatsApp or Files to share or save it.';
+          return;
+        }
+      }
+      if (this.isAndroid && typeof window.showSaveFilePicker === 'function') {
+        event.preventDefault();
+        const handle = await window.showSaveFilePicker({ suggestedName: this.reportDownloadFileName });
+        const stream = await handle.createWritable();
+        await stream.write(this.reportBlob);
+        await stream.close();
+        this.successMessage = 'Report saved to your device.';
+      }
+      // Otherwise leave the local download link's default action intact.
     } catch (error) {
       if (error.name !== 'AbortError') {
-        this.errorMessage =
-          'Could not open the device share sheet. Try downloading the report in a web browser.';
+        this.errorMessage = this.isAndroid
+          ? 'If the download did not start, use the dashboard link below in Chrome.'
+          : 'Could not open the device share sheet. Try downloading the report in a web browser.';
       }
     }
   }
@@ -622,6 +661,68 @@ export default class KhataDashboard extends NavigationMixin(LightningElement) {
 
   closeBorrower() {
     this.showBorrower = false;
+  }
+
+  async openContactEditor() {
+    this.scrollToKhataTop();
+    this.errorMessage = '';
+    this.successMessage = '';
+    this.loading = true;
+    try {
+      this.contactDraft = await getContactDetails({
+        contactId: this.selectedContactId
+      });
+      this.showContactEditor = true;
+    } catch (error) {
+      this.errorMessage = error.body?.message || error.message;
+    } finally {
+      this.loading = false;
+    }
+  }
+
+  closeContactEditor() {
+    this.showContactEditor = false;
+    this.contactDraft = {};
+  }
+
+  handleContactFieldChange(event) {
+    const field = event.target.dataset.contactField;
+    this.contactDraft = {
+      ...this.contactDraft,
+      [field]: event.target.value
+    };
+  }
+
+  async saveContact() {
+    const inputs = [...this.template.querySelectorAll('[data-contact-field]')];
+    if (inputs.some((input) => !input.reportValidity())) return;
+
+    this.loading = true;
+    this.errorMessage = '';
+    this.successMessage = '';
+    try {
+      await saveContactDetails({
+        contactId: this.selectedContactId,
+        firstName: this.contactDraft.firstName || null,
+        lastName: this.contactDraft.lastName,
+        mobile: this.contactDraft.mobile || null,
+        village: this.contactDraft.village || null,
+        age:
+          this.contactDraft.age === '' || this.contactDraft.age == null
+            ? null
+            : Number(this.contactDraft.age),
+        language: this.contactDraft.language || null
+      });
+      this.closeContactEditor();
+      await this.refresh();
+      if (!this.errorMessage) {
+        this.successMessage = 'Customer contact updated.';
+      }
+    } catch (error) {
+      this.errorMessage = error.body?.message || error.message;
+    } finally {
+      this.loading = false;
+    }
   }
 
   async findMatch(event) {
@@ -691,6 +792,7 @@ export default class KhataDashboard extends NavigationMixin(LightningElement) {
   }
 
   async selectBorrower(event) {
+    this.showQrFallback = false;
     this.selectedContactId = event.currentTarget.dataset.id;
     this.selectedBorrower = this.data.borrowers.find(
       (customer) => customer.contactId === this.selectedContactId
@@ -847,7 +949,67 @@ export default class KhataDashboard extends NavigationMixin(LightningElement) {
     return `Hello ${this.selectedBorrower.name},\n\nYour pending balance at Nyavanandi Wines is ₹${amount} as of ${today}. If you have any questions about your balance, please contact us.${paymentDetails}\n\nThank you,\n${this.data.senderName}\nNyavanandi Wines`;
   }
 
+  showQrFallback = false;
+
+  sharePreviewUrl = '';
+  shareStatus = '';
+
+  showSharePreview(includeMessage, status) {
+    const origin = window.location.origin.replace(/\.lightning\.force\.com$/, '.my.salesforce.com');
+    const mode = includeMessage ? 'balance' : 'qr';
+    this.sharePreviewUrl = origin + '/apex/KhataShare?mode=' + mode +
+      '&cid=' + encodeURIComponent(this.selectedContactId) + '&ts=' + Date.now();
+    this.shareStatus = status;
+    this.showQrFallback = true;
+  }
+
+  async copyPreviewLink() {
+    const input = this.template.querySelector('[data-preview-link]');
+    try {
+      await navigator.clipboard.writeText(this.sharePreviewUrl);
+      this.shareStatus = 'Link copied. Paste it into Chrome.';
+    } catch {
+      input.focus();
+      input.select();
+      this.shareStatus = 'Press and hold the link, copy it, then paste it into Chrome.';
+    }
+  }
+
+  shareQr() {
+    return this.shareAndroidQr(false);
+  }
+
+  async shareAndroidQr(includeMessage) {
+    this.errorMessage = '';
+    this.successMessage = '';
+    this.showQrFallback = false;
+    const customer = this.selectedBorrower;
+    const unavailable = 'Image sharing is unavailable here. Continue in Chrome.';
+    try {
+      if (typeof navigator.share !== 'function' || typeof File !== 'function') {
+        this.showSharePreview(includeMessage, unavailable);
+        return;
+      }
+      const bytes = Uint8Array.from(atob(this.qrImage.split(',')[1]), c => c.charCodeAt(0));
+      const files = [new File([bytes], 'Nyavanandi-Wines-UPI.png', { type: 'image/png' })];
+      const payload = includeMessage ? { files, text: this.balanceMessage } : { files };
+      if (typeof navigator.canShare === 'function' && !navigator.canShare(payload)) {
+        this.showSharePreview(includeMessage, unavailable);
+        return;
+      }
+      await navigator.share(payload);
+    } catch (error) {
+      if (this.selectedBorrower !== customer) return;
+      this.showSharePreview(includeMessage, error?.name === 'AbortError'
+        ? 'Sharing cancelled or no app available. You can retry in Chrome.'
+        : unavailable);
+    }
+  }
+
   async shareWithDevice() {
+    if (this.isAndroid && this.data.upiId) {
+      return this.shareAndroidQr(true);
+    }
     this.errorMessage = '';
     this.successMessage = '';
     if (typeof navigator.share !== 'function') {
@@ -912,6 +1074,10 @@ export default class KhataDashboard extends NavigationMixin(LightningElement) {
       return;
     }
 
+    if (this.isAndroid) {
+      this.openWhatsAppShare();
+      return;
+    }
     if (this.data.upiId) {
       try {
         await this.copyQrToClipboard();

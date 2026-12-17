@@ -2,9 +2,15 @@ import { createElement } from 'lwc';
 import KhataDashboard from 'c/khataDashboard';
 import getDashboard from '@salesforce/apex/KhataController.getDashboard';
 import getCustomerReport from '@salesforce/apex/KhataController.getCustomerReport';
+import sendReportNow from '@salesforce/apex/KhataController.sendReportNow';
+
+jest.mock('@salesforce/apex/KhataController.sendReportNow',
+  () => ({ default: jest.fn() }), { virtual: true });
 import getLedger from '@salesforce/apex/KhataController.getLedger';
 import getOpenPurchases from '@salesforce/apex/KhataController.getOpenPurchases';
 import createEntry from '@salesforce/apex/KhataController.createEntry';
+import getContactDetails from '@salesforce/apex/KhataController.getContactDetails';
+import saveContactDetails from '@salesforce/apex/KhataController.saveContactDetails';
 
 jest.mock(
   '@salesforce/apex/KhataController.getDashboard',
@@ -28,6 +34,16 @@ jest.mock(
 );
 jest.mock(
   '@salesforce/apex/KhataController.createEntry',
+  () => ({ default: jest.fn() }),
+  { virtual: true }
+);
+jest.mock(
+  '@salesforce/apex/KhataController.getContactDetails',
+  () => ({ default: jest.fn() }),
+  { virtual: true }
+);
+jest.mock(
+  '@salesforce/apex/KhataController.saveContactDetails',
   () => ({ default: jest.fn() }),
   { virtual: true }
 );
@@ -98,6 +114,16 @@ describe('khata dashboard actions', () => {
     getCustomerReport.mockResolvedValue([]);
     getLedger.mockResolvedValue([]);
     getOpenPurchases.mockResolvedValue([]);
+    getContactDetails.mockResolvedValue({
+      contactId: 'contact-1',
+      firstName: 'Report',
+      lastName: 'Customer',
+      mobile: '9876543210',
+      village: 'Old Village',
+      age: 24,
+      language: 'Hindi'
+    });
+    saveContactDetails.mockResolvedValue();
     Object.defineProperty(URL, 'createObjectURL', {
       configurable: true,
       value: jest.fn(() => 'blob:customer-report')
@@ -130,10 +156,22 @@ describe('khata dashboard actions', () => {
     }
   });
 
+  it('emails staff once while pending and reports the recipient count', async () => {
+    await flushPromises();
+    sendReportNow.mockResolvedValue(3);
+    const button = element.shadowRoot.querySelector('[data-action="email-report"]');
+    button.click();
+    button.click();
+    await flushPromises();
+    expect(sendReportNow).toHaveBeenCalledTimes(1);
+    expect(element.shadowRoot.textContent).toContain('Report queued for 3');
+    expect(button.disabled).toBe(false);
+  });
+
   it('shows a direct download link after preparing the report', async () => {
     await flushPromises();
     const generateButton = element.shadowRoot.querySelector(
-      'section[aria-label="Download customer report"] lightning-button'
+      'section[aria-label="Download customer report"] lightning-button:not([data-action])'
     );
     expect(generateButton).not.toBeNull();
 
@@ -164,7 +202,7 @@ describe('khata dashboard actions', () => {
     await flushPromises();
     element.shadowRoot
       .querySelector(
-        'section[aria-label="Download customer report"] lightning-button'
+        'section[aria-label="Download customer report"] lightning-button:not([data-action])'
       )
       .click();
     await flushPromises();
@@ -184,7 +222,7 @@ describe('khata dashboard actions', () => {
       /^Nyavanandi-Wines-Customer-Report-.*\.xlsx$/
     );
     expect(element.shadowRoot.textContent).toContain(
-      'choose Save to Files to keep a copy'
+      'Choose an app such as WhatsApp or Files'
     );
   });
 
@@ -205,7 +243,7 @@ describe('khata dashboard actions', () => {
     await flushPromises();
     element.shadowRoot
       .querySelector(
-        'section[aria-label="Download customer report"] lightning-button'
+        'section[aria-label="Download customer report"] lightning-button:not([data-action])'
       )
       .click();
     await flushPromises();
@@ -219,6 +257,103 @@ describe('khata dashboard actions', () => {
 
     expect(share).not.toHaveBeenCalled();
     expect(clickEvent.defaultPrevented).toBe(false);
+  });
+
+  it('shares the report from Android when native file sharing is available', async () => {
+    const share = jest.fn().mockResolvedValue();
+    Object.defineProperty(navigator, 'userAgent', {
+      configurable: true,
+      value: 'Mozilla/5.0 (Linux; Android 14; Pixel 8)'
+    });
+    Object.defineProperty(navigator, 'share', {
+      configurable: true,
+      value: share
+    });
+    Object.defineProperty(navigator, 'canShare', {
+      configurable: true,
+      value: jest.fn(() => true)
+    });
+    await flushPromises();
+    element.shadowRoot
+      .querySelector(
+        'section[aria-label="Download customer report"] lightning-button:not([data-action])'
+      )
+      .click();
+    await flushPromises();
+
+    const downloadLink = element.shadowRoot.querySelector('a[download]');
+    const clickEvent = new MouseEvent('click', {
+      bubbles: true,
+      cancelable: true
+    });
+    downloadLink.dispatchEvent(clickEvent);
+
+    expect(share).toHaveBeenCalledTimes(1);
+    expect(clickEvent.defaultPrevented).toBe(true);
+    expect(share.mock.calls[0][0].files[0].name).toMatch(
+      /^Nyavanandi-Wines-Customer-Report-.*\.xlsx$/
+    );
+  });
+
+  it('falls back to a direct report download on Android when file sharing is unavailable', async () => {
+    const share = jest.fn();
+    Object.defineProperty(navigator, 'userAgent', {
+      configurable: true,
+      value: 'Mozilla/5.0 (Linux; Android 14; Pixel 8)'
+    });
+    Object.defineProperty(navigator, 'share', {
+      configurable: true,
+      value: share
+    });
+    Object.defineProperty(navigator, 'canShare', {
+      configurable: true,
+      value: jest.fn(() => false)
+    });
+    await flushPromises();
+    element.shadowRoot
+      .querySelector(
+        'section[aria-label="Download customer report"] lightning-button:not([data-action])'
+      )
+      .click();
+    await flushPromises();
+
+    const downloadLink = element.shadowRoot.querySelector('a[download]');
+    const clickEvent = new MouseEvent('click', {
+      bubbles: true,
+      cancelable: true
+    });
+    downloadLink.dispatchEvent(clickEvent);
+
+    expect(share).not.toHaveBeenCalled();
+    expect(clickEvent.defaultPrevented).toBe(false);
+  });
+
+  it('saves the generated workbook locally when Android exposes a save picker', async () => {
+    Object.defineProperty(navigator, 'userAgent', {
+      configurable: true, value: 'Mozilla/5.0 (Linux; Android 14; Pixel Build/ABC; wv)'
+    });
+    const stream = { write: jest.fn(), close: jest.fn() };
+    window.showSaveFilePicker = jest.fn().mockResolvedValue({
+      createWritable: jest.fn().mockResolvedValue(stream)
+    });
+    try {
+      await flushPromises();
+      element.shadowRoot.querySelector('section[aria-label="Download customer report"] lightning-button:not([data-action])').click();
+      await flushPromises();
+      const link = element.shadowRoot.querySelector('a[download]');
+      const click = new MouseEvent('click', { cancelable: true });
+      link.dispatchEvent(click);
+      await flushPromises();
+      await flushPromises();
+      expect(click.defaultPrevented).toBe(true);
+      expect(window.showSaveFilePicker).toHaveBeenCalledWith({ suggestedName: link.download });
+      expect(stream.write).toHaveBeenCalledWith(expect.any(Blob));
+      expect(stream.close).toHaveBeenCalled();
+      expect(element.shadowRoot.querySelector('input[readonly]').value)
+        .toBe(window.location.origin + '/lightning/n/Khata_Dashboard');
+    } finally {
+      delete window.showSaveFilePicker;
+    }
   });
 
   it('moves high balances into the Open credit priority filter', async () => {
@@ -308,6 +443,80 @@ describe('khata dashboard actions', () => {
     ).not.toBeNull();
   });
 
+  async function prepareQr(platform, supported) {
+    document.body.removeChild(element);
+    const share = jest.fn().mockResolvedValue();
+    Object.defineProperty(navigator, 'userAgent', { configurable: true, value: platform });
+    Object.defineProperty(navigator, 'share', { configurable: true, value: share });
+    Object.defineProperty(navigator, 'canShare', { configurable: true, value: () => supported });
+    jest.spyOn(HTMLCanvasElement.prototype, 'getContext').mockReturnValue({ fillRect: jest.fn() });
+    jest.spyOn(HTMLCanvasElement.prototype, 'toDataURL').mockReturnValue('data:image/png;base64,iVBORw==');
+    getDashboard.mockResolvedValue({
+      ...dashboardResult(250, [dashboardCustomer('a', 'Customer A', 250, { mobile: '9876543210' })]),
+      upiId: 'shop@upi'
+    });
+    element = createElement('c-khata-dashboard', { is: KhataDashboard });
+    document.body.appendChild(element);
+    await flushPromises();
+    element.shadowRoot.querySelector('.customer-list lightning-button').click();
+    await flushPromises();
+    const button = label => Array.from(element.shadowRoot.querySelectorAll('.actions lightning-button'))
+      .find(item => item.label === label);
+    return { button, share };
+  }
+
+  afterEach(() => jest.restoreAllMocks());
+
+  it('shares the Android QR with a message or as an image alone', async () => {
+    const { button, share } = await prepareQr('Android', true);
+    expect(button('Copy QR')).toBeUndefined();
+    button('Share').click();
+    await flushPromises();
+    button('Share QR').click();
+    await flushPromises();
+    expect(share).toHaveBeenCalledTimes(2);
+    expect(share.mock.calls[0][0].text).toContain('Customer A');
+    expect(share.mock.calls[1][0].text).toBeUndefined();
+    for (const [payload] of share.mock.calls) {
+      expect(payload.files[0].type).toBe('image/png');
+      expect(payload.files[0].size).toBeGreaterThan(0);
+    }
+  });
+
+  it('shows the QR instead of falling back to text on Android', async () => {
+    const { button, share } = await prepareQr('Android', false);
+    button('Share').click();
+    await flushPromises();
+    expect(share).not.toHaveBeenCalled();
+    expect(element.shadowRoot.querySelector('img[alt="UPI payment QR"]')).not.toBeNull();
+  });
+
+  it('offers a staff preview without putting the draft in the URL when Web Share is absent', async () => {
+    const { button } = await prepareQr('Android', true);
+    delete navigator.share;
+    for (const [label, mode] of [['Share', 'balance'], ['Share QR', 'qr']]) {
+      button(label).click();
+      await flushPromises();
+      const link = element.shadowRoot.querySelector('[data-preview-link]').value;
+      expect(link).toContain('/apex/KhataShare?mode=' + mode + '&cid=a&ts=');
+      expect(link).not.toMatch(/Customer|9876543210|shop@upi/);
+    }
+  });
+
+  it('offers a manual retry without automatically redirecting after cancellation', async () => {
+    const { button, share } = await prepareQr('Android', true);
+    share.mockRejectedValueOnce({ name: 'AbortError' });
+    button('Share QR').click();
+    await flushPromises();
+    expect(element.shadowRoot.querySelector('[data-preview-link]').value).toContain('mode=qr');
+    expect(share).toHaveBeenCalledTimes(1);
+  });
+  it('retains Copy QR on iPhone', async () => {
+    const { button } = await prepareQr('iPhone', true);
+    expect(button('Copy QR')).toBeDefined();
+    expect(button('Share QR')).toBeUndefined();
+  });
+
   it('hides Add payment when the customer has no amount due', async () => {
     await flushPromises();
     expect(
@@ -315,6 +524,71 @@ describe('khata dashboard actions', () => {
         '.actions lightning-button[data-type="Payment"]'
       )
     ).toBeNull();
+  });
+
+  it('lets staff edit a selected contact from the customer details', async () => {
+    await flushPromises();
+    element.shadowRoot
+      .querySelector('.customer-list lightning-button')
+      .click();
+    await flushPromises();
+
+    const actions = element.shadowRoot.querySelector('.actions');
+    const actionControls = Array.from(
+      actions.querySelectorAll('lightning-button, a')
+    );
+    const editContactButton = actions.querySelector(
+      'lightning-button[data-action="edit-contact"]'
+    );
+    expect(actionControls[actionControls.length - 1]).toBe(editContactButton);
+    editContactButton.click();
+    await flushPromises();
+
+    expect(getContactDetails).toHaveBeenCalledWith({ contactId: 'contact-1' });
+    expect(element.scrollIntoView).toHaveBeenCalledWith({
+      block: 'start',
+      behavior: 'smooth'
+    });
+    const dialog = Array.from(
+      element.shadowRoot.querySelectorAll('[role="dialog"]')
+    ).find((candidate) =>
+      candidate.textContent.includes('Edit customer contact')
+    );
+    expect(dialog).not.toBeNull();
+    dialog.querySelectorAll('[data-contact-field]').forEach((input) => {
+      input.reportValidity = jest.fn(() => true);
+    });
+    expect(
+      dialog.querySelector('[data-contact-field="lastName"]').value
+    ).toBe('Customer');
+
+    const lastNameInput = dialog.querySelector(
+      '[data-contact-field="lastName"]'
+    );
+    lastNameInput.value = 'Updated Customer';
+    lastNameInput.dispatchEvent(new CustomEvent('change'));
+    dialog.querySelector('[data-action="save-contact"]').click();
+    await flushPromises();
+    await flushPromises();
+
+    expect(saveContactDetails).toHaveBeenCalledWith({
+      contactId: 'contact-1',
+      firstName: 'Report',
+      lastName: 'Updated Customer',
+      mobile: '9876543210',
+      village: 'Old Village',
+      age: 24,
+      language: 'Hindi'
+    });
+    expect(
+      Array.from(element.shadowRoot.querySelectorAll('[role="dialog"]')).find(
+        (candidate) =>
+          candidate.textContent.includes('Edit customer contact')
+      )
+    ).toBeUndefined();
+    expect(element.shadowRoot.textContent).toContain(
+      'Customer contact updated.'
+    );
   });
 
   it('blocks payments above due while allowing the exact due amount', async () => {
