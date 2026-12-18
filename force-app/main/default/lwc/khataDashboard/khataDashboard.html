@@ -292,9 +292,14 @@
                   href={reportDownloadUrl}
                   download={reportDownloadFileName}
                   onclick={handleReportDownload}
-                >Share or download Excel report</a>
-                <template if:true={isAndroid}>
-                  <p class="hint">If nothing opens, copy this dashboard link into Chrome, sign in and generate the report again. The workbook stays on your device.</p>
+                >{reportActionLabel}</a>
+                <template if:true={mobileReport}>
+                  <template if:false={isEmbeddedAndroid}>
+                    <a class="slds-button slds-button_brand" href={reportDownloadUrl} download={reportDownloadFileName}>Download Excel</a>
+                  </template>
+                  <a class="slds-button slds-button_neutral" href={reportDashboardUrl} target="_blank" rel="noopener noreferrer">Share or download in Chrome</a>
+                  <p role="status">{reportShareStatus}</p>
+                  <p class="hint">If Salesforce only shows Camera or Files, copy this staff link into Chrome and sign in for a fresh Excel report. Do not share this link.</p>
                   <input aria-label="Dashboard link for Chrome" readonly value={reportDashboardUrl} onclick={selectReportLink} />
                 </template>
               </template>
@@ -387,6 +392,14 @@
             </div>
           </div>
 
+          <template if:true={hasPositiveBalance}>
+            <label>Message language
+              <select class="slds-select" onchange={changeMessageLanguage}>
+                <option value="en">English</option>
+                <option value="te">తెలుగు (Telugu)</option>
+              </select>
+            </label>
+          </template>
           <div class="actions">
             <lightning-button
               variant="brand"
@@ -410,7 +423,7 @@
               <a class="slds-button slds-button_neutral call-button" href={callUri}>Call</a>
             </template>
             <template if:true={hasPositiveBalance}>
-              <lightning-button label="Share" onclick={shareWithDevice}></lightning-button>
+              <lightning-button label="Share" disabled={ledgerLoading} onclick={shareWithDevice}></lightning-button>
               <template if:true={data.upiId}>
                 <template lwc:if={isAndroid}>
                   <lightning-button label="Share QR" onclick={shareQr}></lightning-button>
@@ -422,7 +435,7 @@
             </template>
             <template if:true={canShare}>
               <lightning-button
-                label="Share on WhatsApp"
+                label="Share on WhatsApp" disabled={ledgerLoading}
                 onclick={shareBalance}
               ></lightning-button>
             </template>
@@ -436,15 +449,22 @@
           <template if:true={hasPositiveBalance}>
             <template if:true={data.upiId}>
               <template lwc:if={isAndroid}>
-                <p class="hint">Share sends the balance and QR to the app you choose. Check the attachment before sending. Share on WhatsApp opens this customer's text draft only. Use Share QR to send the image separately and select the same chat.</p>
+                <p class="hint">Share includes the message and QR. Share on WhatsApp drafts text only. Use Share QR for the image.</p>
                 <template lwc:if={showQrFallback}>
-                  <div role="status">{shareStatus}</div>
+                  <section tabindex="-1" data-share-panel="true" class="slds-box slds-m-top_small" aria-label="Share preview">
+                  <strong role="status">{shareStatus}</strong>
+                  <div><lightning-button label="Choose app" onclick={retryDeviceShare}></lightning-button></div>
+                  <template if:true={previewIncludesMessage}>
+                    <p style="white-space:pre-wrap;margin:10px 0">{balanceMessage}</p>
+                    <lightning-button label="Open WhatsApp draft" onclick={openWhatsAppShare}></lightning-button>
+                  </template>
                   <a class="slds-button slds-button_brand" href={sharePreviewUrl} target="_blank" rel="noopener noreferrer">Open in Chrome</a>
                   <lightning-button label="Copy link" onclick={copyPreviewLink}></lightning-button>
                   <p class="hint">If Salesforce opens its own browser, copy the link into Chrome. Sign in to Wines if asked, then tap Share. Link valid for 10 minutes. Do not send this staff link to customers.</p>
                   <input data-preview-link="true" aria-label="Staff sharing link for Chrome" readonly value={sharePreviewUrl} onclick={selectReportLink} />
                   <p class="hint">Alternatively, crop a screenshot of this QR and attach it manually.</p>
-                  <img src={qrImage} alt="UPI payment QR" style="display:block;width:100%;max-width:320px;margin:auto" />
+                  <template if:true={previewQr}><img src={previewQr} alt="UPI payment QR" style="display:block;width:100%;max-width:320px;margin:auto" /></template>
+                  </section>
                 </template>
               </template>
               <template lwc:else>

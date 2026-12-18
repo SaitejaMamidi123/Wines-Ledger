@@ -1,0 +1,54 @@
+<apex:page controller="KhataShareController" showHeader="false" sidebar="false" standardStylesheets="false" cache="false" applyHtmlTag="false" applyBodyTag="false" docType="html-5.0">
+<html lang="en">
+<head>
+<meta name="viewport" content="width=device-width, initial-scale=1"/>
+<meta name="referrer" content="no-referrer"/>
+<title>Excel | Nyavanandi Wines</title>
+<style>
+body{margin:0;background:#edf4fa;color:#17324c;font:16px/1.5 system-ui}
+main{max-width:440px;margin:20px auto;background:white;padding:22px;border-radius:16px}
+h1{font-size:22px;margin:0}canvas{display:block;width:220px;max-width:100%;margin:auto}
+button,a{display:block;box-sizing:border-box;text-align:center;width:100%;font:inherit;font-weight:600;border:0;border-radius:10px;background:#0868bb;color:white;padding:12px;margin-top:12px;text-decoration:none}
+a{background:#e6f2ff;color:#075694}#draft{white-space:pre-wrap;overflow-wrap:anywhere}
+[hidden]{display:none}
+</style>
+<apex:includeScript value="{!$Resource.KhataExcelJs}"/>
+</head>
+<body><main>
+<h1>Customer report</h1>
+<p>Internal staff only · Nyavanandi Wines</p>
+<p id="status" role="status">Report unavailable. Check staff access or reopen this link in Chrome.</p>
+<a hidden="hidden" id="save">Download Excel</a>
+<button hidden="hidden" id="send" type="button">Share Excel</button>
+</main>
+<script>
+(function () {
+    const data = '{!JSENCODE(reportJson)}';
+    if (!data) return;
+    const rows = JSON.parse(data);
+    const now = new Date();
+    const book = createCustomerReportXlsx(rows, now);
+    const type = 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet';
+    const file = new File([book], 'Nyavanandi-Wines-Customer-Report-' +
+        now.toLocaleDateString('sv-SE', {timeZone:'Asia/Kolkata'}) + '.xlsx', {type});
+    const save = document.getElementById('save');
+    save.download = file.name;
+    save.href = URL.createObjectURL(file);
+    save.hidden = false;
+    const status = document.getElementById('status');
+    status.textContent = rows.length + ' customers · Generated ' + now.toLocaleString();
+    const send = document.getElementById('send');
+    const payload = {files:[file]};
+    if (!navigator.share || !navigator.canShare || !navigator.canShare(payload)) return;
+    send.hidden = false;
+    send.onclick = async function () {
+        try {
+            await navigator.share(payload);
+        } catch (error) {
+            status.textContent = 'Sharing cancelled or unavailable. Download Excel to save a copy.';
+        }
+    };
+})();
+</script>
+</body></html>
+</apex:page>

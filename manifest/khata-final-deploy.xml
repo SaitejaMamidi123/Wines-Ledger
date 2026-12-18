@@ -81,6 +81,6 @@
         <name>ValidationRule</name>
     </types>
     <version>68.0</version>
-    <types><members>KhataShare</members><name>ApexPage</name></types>
-    <types><members>KhataShareQr</members><name>StaticResource</name></types>
+    <types><members>KhataExcel</members><members>KhataShare</members><name>ApexPage</name></types>
+    <types><members>KhataExcelJs</members><members>KhataShareQr</members><name>StaticResource</name></types>
 </Package>

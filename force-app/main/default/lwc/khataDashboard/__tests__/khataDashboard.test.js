@@ -350,7 +350,7 @@ describe('khata dashboard actions', () => {
       expect(stream.write).toHaveBeenCalledWith(expect.any(Blob));
       expect(stream.close).toHaveBeenCalled();
       expect(element.shadowRoot.querySelector('input[readonly]').value)
-        .toBe(window.location.origin + '/lightning/n/Khata_Dashboard');
+        .toBe(window.location.origin + '/apex/KhataExcel');
     } finally {
       delete window.showSaveFilePicker;
     }
@@ -511,6 +511,26 @@ describe('khata dashboard actions', () => {
     expect(element.shadowRoot.querySelector('[data-preview-link]').value).toContain('mode=qr');
     expect(share).toHaveBeenCalledTimes(1);
   });
+  it('shows a Telugu draft and a browser link in the embedded Android app', async () => {
+    getLedger.mockResolvedValueOnce([
+      { Id: '2', Entry_Type__c: 'Payment', Amount__c: 50, Transaction_Date__c: '2026-12-18', CreatedBy: { Name: 'Test' }, LastModifiedBy: { Name: 'Test' }, LastModifiedDate: '2026-12-18', CreatedDate: '2026-12-18' },
+      { Id: '1', Entry_Type__c: 'Credit Sale', Amount__c: 100, CreatedBy: { Name: 'Test' }, LastModifiedBy: { Name: 'Test' }, LastModifiedDate: '2026-12-17', Transaction_Date__c: '2026-12-17', CreatedDate: '2026-12-17' }
+    ]);
+    const { button, share } = await prepareQr('Android; wv', true);
+    const selector = element.shadowRoot.querySelector('select.slds-select option[value="te"]').parentElement;
+    selector.value = 'te';
+    selector.dispatchEvent(new Event('change'));
+    button('Share').click();
+    await flushPromises();
+    expect(share).not.toHaveBeenCalled();
+    expect(element.shadowRoot.querySelector('[data-preview-link]').value).toContain('lang=te');
+    const draft = element.shadowRoot.querySelector('[data-share-panel]').textContent;
+    expect(draft).toContain('తాజా అరువు');
+    expect(draft).toContain('మునుపటి బాకీ: ₹200.00');
+    expect(draft).toContain('అరువు తర్వాత మొత్తం బాకీ: ₹300.00');
+    expect(draft).toContain('ప్రస్తుత బాకీ: ₹250.00');
+  });
+
   it('retains Copy QR on iPhone', async () => {
     const { button } = await prepareQr('iPhone', true);
     expect(button('Copy QR')).toBeDefined();

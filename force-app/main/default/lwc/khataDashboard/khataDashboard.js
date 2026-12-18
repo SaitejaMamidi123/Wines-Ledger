@@ -61,8 +61,12 @@ export default class KhataDashboard extends NavigationMixin(LightningElement) {
     return /Android/i.test(navigator.userAgent);
   }
 
+  get salesforceOrigin() {
+    return window.location.origin.replace(/\.lightning\.force\.com$/, '.my.salesforce.com');
+  }
+
   get reportDashboardUrl() {
-    return window.location.origin + '/lightning/n/Khata_Dashboard';
+    return this.salesforceOrigin + '/apex/KhataExcel';
   }
 
   selectReportLink(event) {
@@ -496,12 +500,13 @@ export default class KhataDashboard extends NavigationMixin(LightningElement) {
         periodEnd: null,
         searchTerm: null
       });
+      this.showQrFallback = false;
       this.upiIdDraft = this.data.upiId || '';
       if (this.selectedContactId) {
         this.selectedBorrower = this.data.borrowers.find(
           (customer) => customer.contactId === this.selectedContactId
         ) || this.selectedBorrower;
-        this.ledger = await getLedger({ contactId: this.selectedContactId });
+        await this.loadCustomerLedger();
       }
       this.errorMessage = '';
     } catch (error) {
@@ -584,10 +589,11 @@ export default class KhataDashboard extends NavigationMixin(LightningElement) {
         URL.revokeObjectURL(this.reportDownloadUrl);
         this.reportDownloadUrl = null;
       }
+      this.reportShareStatus = '';
       this.reportBlob = workbook;
       this.reportDownloadUrl = URL.createObjectURL(workbook);
       this.reportDownloadFileName = `Nyavanandi-Wines-Customer-Report-${this.toDateKey(exportedAt)}.xlsx`;
-      this.successMessage = `Report ready for ${customers.length} customers. Tap Share or download Excel report. No copy is saved in Salesforce.`;
+      this.successMessage = `Report ready for ${customers.length} customers. Choose Share or Download. No copy is saved in Salesforce.`;
     } catch (error) {
       if (this.reportDownloadUrl) {
         URL.revokeObjectURL(this.reportDownloadUrl);
@@ -600,20 +606,29 @@ export default class KhataDashboard extends NavigationMixin(LightningElement) {
     }
   }
 
+  get mobileReport() {
+    return /iPhone|iPad|iPod|Android/i.test(navigator.userAgent) ||
+      (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
+  }
+
+  get reportActionLabel() {
+    if (this.isEmbeddedAndroid) return 'Download Excel';
+    return this.mobileReport ? 'Share Excel' : 'Download Excel';
+  }
+
+  reportShareStatus = '';
+
   async handleReportDownload(event) {
-    const userAgent = navigator.userAgent || '';
-    const hasMobileUserAgent = /iPhone|iPad|iPod|Android/i.test(userAgent);
-    const isIPadDesktopMode =
-      navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1;
-    if (!hasMobileUserAgent && !isIPadDesktopMode) {
+    if (!this.mobileReport) {
       return;
     }
 
     if (!this.reportBlob) return;
+    this.reportShareStatus = 'If no suitable app appears, use Download Excel or open the report in Chrome.';
     try {
-      if (typeof navigator.share === 'function' && typeof File === 'function') {
+      if (!this.isEmbeddedAndroid && typeof navigator.share === 'function' && typeof File === 'function') {
         const file = new File([this.reportBlob], this.reportDownloadFileName, {
-          type: this.reportBlob.type
+          type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet'
         });
         const data = { files: [file], title: 'Nyavanandi Wines Customer Report' };
         if (typeof navigator.canShare === 'function' && navigator.canShare(data)) {
@@ -791,15 +806,29 @@ export default class KhataDashboard extends NavigationMixin(LightningElement) {
     }
   }
 
+  ledgerLoading = false;
+  async loadCustomerLedger() {
+    const id = this.selectedContactId;
+    this.ledger = [];
+    this.ledgerLoading = true;
+    try {
+      const entries = await getLedger({ contactId: id });
+      if (id === this.selectedContactId) this.ledger = entries || [];
+    } finally {
+      if (id === this.selectedContactId) this.ledgerLoading = false;
+    }
+  }
+
   async selectBorrower(event) {
     this.showQrFallback = false;
+    this.messageLanguage = 'en';
     this.selectedContactId = event.currentTarget.dataset.id;
     this.selectedBorrower = this.data.borrowers.find(
       (customer) => customer.contactId === this.selectedContactId
     );
     this.errorMessage = '';
     try {
-      this.ledger = await getLedger({ contactId: this.selectedContactId });
+      await this.loadCustomerLedger();
     } catch (error) {
       this.errorMessage = error.body?.message || error.message;
     }
@@ -938,15 +967,59 @@ export default class KhataDashboard extends NavigationMixin(LightningElement) {
     return canvas.toDataURL('image/png');
   }
 
+  messageLanguage = 'en';
+
+  changeMessageLanguage(event) {
+    this.messageLanguage = event.target.value;
+    this.showQrFallback = false;
+  }
+
   get balanceMessage() {
-    const amount = Number(this.selectedBorrower.balance).toFixed(2);
-    const now = new Date();
-    const today = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}-${String(now.getDate()).padStart(2, '0')}`;
-    let paymentDetails = '';
-    if (this.data.upiId) {
-      paymentDetails = `\n\nUPI ID: ${this.data.upiId}`;
+    const row = this.selectedBorrower;
+    const te = this.messageLanguage === 'te';
+    const lines = [te ? 'నమస్కారం ' + row.name + ' గారు,' : 'Hello ' + row.name + ',', ''];
+    const cents = amount => Math.round(Number(amount) * 100);
+    const money = value => '₹' + (value / 100).toFixed(2);
+    const total = cents(row.balance);
+    let after = total;
+    let saleFound = false;
+    // Walk backwards from today's balance, undoing only entries posted after the sale.
+    const entries = [...this.ledger].sort((a, b) =>
+      String(b.CreatedDate).localeCompare(String(a.CreatedDate)) ||
+      String(b.Transaction_Date__c).localeCompare(String(a.Transaction_Date__c)) ||
+      (b.Id > a.Id ? 1 : b.Id < a.Id ? -1 : 0));
+    for (const entry of entries) {
+      const value = cents(entry.Amount__c);
+      if (entry.Entry_Type__c === 'Credit Sale') {
+        saleFound = true;
+        lines.push((te ? 'తాజా అరువు' : 'Latest credit') + ' (' + entry.Transaction_Date__c + '): ' + money(value));
+        lines.push((te ? 'మునుపటి బాకీ: ' : 'Previous balance: ') + money(after - value));
+        lines.push((te ? 'అరువు తర్వాత మొత్తం బాకీ: ' : 'Total due after credit: ') + money(after));
+        break;
+      }
+      const reduction = entry.Entry_Type__c === 'Payment' ||
+        (entry.Entry_Type__c === 'Adjustment' && entry.Adjustment_Direction__c === 'Decrease');
+      after += reduction ? value : -value;
     }
-    return `Hello ${this.selectedBorrower.name},\n\nYour pending balance at Nyavanandi Wines is ₹${amount} as of ${today}. If you have any questions about your balance, please contact us.${paymentDetails}\n\nThank you,\n${this.data.senderName}\nNyavanandi Wines`;
+    if (!saleFound || after !== total) lines.push((te ? 'ప్రస్తుత బాకీ: ' : 'Current total due: ') + money(total));
+    if (row.overdue > 0) lines.push((te ? 'ఇందులో గడువు దాటిన బాకీ: ' : 'Overdue portion of current balance: ') + money(cents(row.overdue)));
+    lines.push((te ? 'తేదీ: ' : 'As of: ') + new Date(Date.now() + 330 * 60000).toISOString().slice(0, 10));
+    if (this.data.upiId) lines.push('UPI ID: ' + this.data.upiId);
+    lines.push('', te ? 'ధన్యవాదాలు,' : 'Thank you,', this.data.senderName, 'Nyavanandi Wines');
+    return lines.join('\n');
+  }
+
+  get previewQr() {
+    try {
+      return this.qrImage;
+    } catch {
+      return null;
+    }
+  }
+
+  previewIncludesMessage = false;
+  get isEmbeddedAndroid() {
+    return this.isAndroid && /;\s*wv\b|Salesforce|SalesforceMobileSDK/i.test(navigator.userAgent);
   }
 
   showQrFallback = false;
@@ -955,12 +1028,14 @@ export default class KhataDashboard extends NavigationMixin(LightningElement) {
   shareStatus = '';
 
   showSharePreview(includeMessage, status) {
-    const origin = window.location.origin.replace(/\.lightning\.force\.com$/, '.my.salesforce.com');
+    this.previewIncludesMessage = includeMessage;
+    const origin = this.salesforceOrigin;
     const mode = includeMessage ? 'balance' : 'qr';
     this.sharePreviewUrl = origin + '/apex/KhataShare?mode=' + mode +
-      '&cid=' + encodeURIComponent(this.selectedContactId) + '&ts=' + Date.now();
+      '&cid=' + encodeURIComponent(this.selectedContactId) + '&ts=' + Date.now() + '&lang=' + this.messageLanguage;
     this.shareStatus = status;
     this.showQrFallback = true;
+    Promise.resolve().then(() => this.template.querySelector('[data-share-panel]')?.focus());
   }
 
   async copyPreviewLink() {
@@ -979,12 +1054,21 @@ export default class KhataDashboard extends NavigationMixin(LightningElement) {
     return this.shareAndroidQr(false);
   }
 
-  async shareAndroidQr(includeMessage) {
+  retryDeviceShare() {
+    return this.shareAndroidQr(this.previewIncludesMessage, true);
+  }
+
+  async shareAndroidQr(includeMessage, retry = false) {
     this.errorMessage = '';
     this.successMessage = '';
     this.showQrFallback = false;
     const customer = this.selectedBorrower;
     const unavailable = 'Image sharing is unavailable here. Continue in Chrome.';
+    this.showSharePreview(includeMessage, 'Choose an app or continue in Chrome.');
+    if (this.isEmbeddedAndroid && !retry) {
+      this.shareStatus = 'Open in Chrome to choose an app and attach the QR.';
+      return;
+    }
     try {
       if (typeof navigator.share !== 'function' || typeof File !== 'function') {
         this.showSharePreview(includeMessage, unavailable);
@@ -998,8 +1082,9 @@ export default class KhataDashboard extends NavigationMixin(LightningElement) {
         return;
       }
       await navigator.share(payload);
+      if (this.selectedBorrower === customer) this.shareStatus = 'Check your selected app. If nothing opened, continue in Chrome.';
     } catch (error) {
-      if (this.selectedBorrower !== customer) return;
+      if (this.selectedBorrower !== customer || !this.showQrFallback) return;
       this.showSharePreview(includeMessage, error?.name === 'AbortError'
         ? 'Sharing cancelled or no app available. You can retry in Chrome.'
         : unavailable);

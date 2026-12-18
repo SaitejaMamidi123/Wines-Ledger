@@ -10,10 +10,17 @@ private class KhataShareControllerTest {
         params.put('cid',c.Id);
         params.put('ts',String.valueOf(DateTime.now().getTime()));
         System.assertEquals(null,new KhataShareController().upi);
-        KhataController.createEntry(c.Id,'Credit Sale',250,Date.today(),Date.today(),'Wine','',null,null,null);
+        Id first = KhataController.createEntry(c.Id,'Credit Sale',250,Date.today(),Date.today(),'Wine','',null,null,null);
+        Test.setCreatedDate(first, DateTime.now().addMinutes(-5));
         KhataShareController preview = new KhataShareController();
         System.assertEquals('shop@upi',preview.upi);
+        System.assertNotEquals(null, preview.getReportJson());
         System.assert(preview.draft.contains('Sample') && preview.draft.contains('250.00'));
+        KhataController.createEntry(c.Id,'Credit Sale',75,Date.today(),Date.today(),'Wine','',null,null,null);
+        params.put('lang','te');
+        String te = new KhataShareController().draft;
+        System.assert(te.contains('మునుపటి బాకీ: ₹250.00'));
+        System.assert(te.contains('తాజా అరువు') && te.contains('₹325.00'));
         params.put('mode','qr');
         System.assertEquals(null,new KhataShareController().draft);
         System.assertEquals('shop@upi',new KhataShareController().upi);

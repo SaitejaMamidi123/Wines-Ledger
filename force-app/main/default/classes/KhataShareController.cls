@@ -2,6 +2,55 @@ public with sharing class KhataShareController {
     public String upi { get; private set; }
     public String draft { get; private set; }
 
+    private static String money(Decimal amount) {
+        return '₹' + String.valueOf(amount.setScale(2));
+    }
+
+    private static String balanceDraft(KhataController.DashboardRow row, Khata_Entry__c sale, Decimal prior,
+                                       KhataController.DashboardData data, Boolean te) {
+        List<String> lines = new List<String>{
+            te ? 'నమస్కారం ' + row.name + ' గారు,' : 'Hello ' + row.name + ',', ''
+        };
+        if (sale != null) {
+            Decimal afterSale = prior + sale.Amount__c;
+            lines.add((te ? 'తాజా అరువు' : 'Latest credit') + ' (' + String.valueOf(sale.Transaction_Date__c) + '): ' + money(sale.Amount__c));
+            lines.add((te ? 'మునుపటి బాకీ: ' : 'Previous balance: ') + money(prior));
+            lines.add((te ? 'అరువు తర్వాత మొత్తం బాకీ: ' : 'Total due after credit: ') + money(afterSale));
+            if (row.balance != afterSale) {
+                lines.add((te ? 'ప్రస్తుత బాకీ: ' : 'Current total due: ') + money(row.balance));
+            }
+        } else {
+            lines.add((te ? 'ప్రస్తుత బాకీ: ' : 'Current total due: ') + money(row.balance));
+        }
+        if (row.overdue > 0) lines.add((te ? 'ఇందులో గడువు దాటిన బాకీ: ' : 'Overdue portion of current balance: ') + money(row.overdue));
+        lines.add((te ? 'తేదీ: ' : 'As of: ') + System.now().format('yyyy-MM-dd', 'Asia/Kolkata'));
+        if (String.isNotBlank(data.upiId)) lines.add('UPI ID: ' + data.upiId);
+        lines.add('');
+        lines.add(te ? 'ధన్యవాదాలు,' : 'Thank you,');
+        lines.add(data.senderName);
+        lines.add('Nyavanandi Wines');
+        return String.join(lines, '\n');
+    }
+
+    private static Decimal signedAmount(Khata_Entry__c entry) {
+        if (
+            entry.Entry_Type__c == 'Payment' ||
+            (entry.Entry_Type__c == 'Adjustment' && entry.Adjustment_Direction__c == 'Decrease')
+        ) {
+            return -entry.Amount__c;
+        }
+        return entry.Amount__c;
+    }
+
+    public String getReportJson() {
+        Id staffId = UserInfo.getUserId();
+        if ([SELECT count() FROM PermissionSetAssignment WHERE AssigneeId = :staffId
+             AND PermissionSet.Name = 'Village_Shop_Khata_Staff' AND IsActive = true] == 0) {
+            return '';
+        }
+        return JSON.serialize(KhataController.getCustomerReport());
+    }
+
     public KhataShareController() {
         Map<String, String> params = ApexPages.currentPage().getParameters();
         String mode = params.get('mode');
@@ -23,10 +72,20 @@ public with sharing class KhataShareController {
             if (row.contactId != customer || row.balance <= 0) continue;
             upi = data.upiId;
             if (mode == 'balance') {
-                draft = 'Hello ' + row.name + ',\n\nYour pending balance at Nyavanandi Wines is ₹' +
-                    String.valueOf(row.balance.setScale(2)) + ' as of ' + String.valueOf(Date.today()) +
-                    '. If you have any questions about your balance, please contact us.\n\nUPI ID: ' +
-                    upi + '\n\nThank you,\n' + data.senderName + '\nNyavanandi Wines';
+                Decimal prior = row.balance;
+                Khata_Entry__c sale;
+                for (Khata_Entry__c entry : [
+                    SELECT Amount__c, Transaction_Date__c, Entry_Type__c, Adjustment_Direction__c
+                    FROM Khata_Entry__c WHERE Borrower__c = :customer WITH USER_MODE
+                    ORDER BY CreatedDate DESC, Transaction_Date__c DESC, Id DESC
+                ]) {
+                    prior -= signedAmount(entry);
+                    if (entry.Entry_Type__c == 'Credit Sale') {
+                        sale = entry;
+                        break;
+                    }
+                }
+                draft = balanceDraft(row, sale, prior, data, params.get('lang') == 'te');
             }
             return;
         }
