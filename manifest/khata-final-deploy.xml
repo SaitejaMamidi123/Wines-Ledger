@@ -10,6 +10,8 @@
         <members>KhataReportEmailTest</members>
         <members>KhataShareController</members>
         <members>KhataShareControllerTest</members>
+        <members>KhataMaintenance</members>
+        <members>KhataMaintenanceTest</members>
         <name>ApexClass</name>
     </types>
     <types>

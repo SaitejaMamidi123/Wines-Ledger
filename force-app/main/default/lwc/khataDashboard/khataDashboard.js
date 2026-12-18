@@ -1,3 +1,9 @@
+import LightningConfirm from 'lightning/confirm';
+import mayDeleteEntries from '@salesforce/apex/KhataMaintenance.mayDeleteEntries';
+import deleteSettled from '@salesforce/apex/KhataMaintenance.deleteSettled';
+import saveNow from '@salesforce/apex/KhataMaintenance.saveNow';
+import savedReports from '@salesforce/apex/KhataMaintenance.savedReports';
+import deleteReport from '@salesforce/apex/KhataMaintenance.deleteReport';
 import qrcode from './qrEncoder';
 import { LightningElement, track } from 'lwc';
 import { NavigationMixin } from 'lightning/navigation';
@@ -104,6 +110,7 @@ export default class KhataDashboard extends NavigationMixin(LightningElement) {
   ];
 
   connectedCallback() {
+    mayDeleteEntries().then(allowed => { this.allowCleanup = allowed; }).catch(() => { this.allowCleanup = false; });
     this.refresh();
   }
 
@@ -311,6 +318,15 @@ export default class KhataDashboard extends NavigationMixin(LightningElement) {
     };
   }
 
+  get chronologicalLedger() {
+    return [...this.ledger]
+      .sort((left, right) => {
+        const dateOrder = left.Transaction_Date__c.localeCompare(right.Transaction_Date__c);
+        return dateOrder || new Date(left.CreatedDate) - new Date(right.CreatedDate) ||
+            (left.Id < right.Id ? -1 : left.Id > right.Id ? 1 : 0);
+      });
+  }
+
   get transactionRows() {
     const currency = new Intl.NumberFormat('en-IN', {
       style: 'currency',
@@ -324,19 +340,14 @@ export default class KhataDashboard extends NavigationMixin(LightningElement) {
     const dateOnly = new Intl.DateTimeFormat('en-IN', { dateStyle: 'medium' });
     const balanceAfterByEntry = new Map();
     let runningBalance = 0;
-    [...this.ledger]
-      .sort((left, right) => {
-        const dateOrder = left.Transaction_Date__c.localeCompare(right.Transaction_Date__c);
-        return dateOrder || new Date(left.CreatedDate) - new Date(right.CreatedDate);
-      })
-      .forEach((entry) => {
+    this.chronologicalLedger.forEach((entry) => {
         const decreasesBalance =
           entry.Entry_Type__c === 'Payment' ||
           (entry.Entry_Type__c === 'Adjustment' &&
             entry.Adjustment_Direction__c === 'Decrease');
         const amount = Number(entry.Amount__c);
-        runningBalance += decreasesBalance ? -amount : amount;
-        balanceAfterByEntry.set(entry.Id, runningBalance);
+        runningBalance += (decreasesBalance ? -1 : 1) * Math.round(amount * 100);
+        balanceAfterByEntry.set(entry.Id, runningBalance / 100);
       });
 
     return this.ledger.map((entry) => {
@@ -374,6 +385,7 @@ export default class KhataDashboard extends NavigationMixin(LightningElement) {
         signedAmount: `${balanceSign}${currency.format(entry.Amount__c)}`,
         amountClass,
         typeClass,
+        canClean: this.allowCleanup && entry.Entry_Type__c === 'Payment' && balanceAfterByEntry.get(entry.Id) === 0,
         balanceAfterTransaction: balanceAfterByEntry.get(entry.Id),
         transactionDateDisplay: dateOnly.format(new Date(`${entry.Transaction_Date__c}T12:00:00`)),
         createdDateDisplay: dateTime.format(new Date(entry.CreatedDate)),
@@ -657,12 +669,99 @@ export default class KhataDashboard extends NavigationMixin(LightningElement) {
     }
   }
 
+  allowCleanup = false;
+  reports = [];
+  filesBusy = false;
+  fileStatus = '';
+
+  async clearSettled(event) {
+    if (this.loading || !this.allowCleanup) return;
+    const payment = event.currentTarget.dataset.payment;
+    const customer = this.selectedContactId;
+    const rows = this.chronologicalLedger;
+    const index = rows.findIndex(entry => entry.Id === payment);
+    if (index < 0) return;
+    const expectedIds = rows.slice(0, index + 1).map(entry => entry.Id);
+    const expectedBalance = Number(this.selectedBorrower.balance);
+    const approved = await LightningConfirm.open({
+      label: 'Delete settled transactions?',
+      theme: 'error',
+      message: 'Delete ' + expectedIds.length + ' entries for ' + this.selectedBorrower.name +
+        ' through the payment dated ' + rows[index].Transaction_Date__c +
+        ', including this payment? Newer entries stay. Balance remains ₹' +
+        expectedBalance.toFixed(2) + '. Historical totals and future reports will change. Save an Excel copy first if needed.'
+    });
+    if (!approved || customer !== this.selectedContactId || this.loading) return;
+    this.loading = true;
+    this.errorMessage = '';
+    this.successMessage = '';
+    try {
+      const count = await deleteSettled({ customer, payment, expectedIds, expectedBalance });
+      this.ledger = [];
+      this.showQrFallback = false;
+      this.successMessage = count + ' settled entries deleted.';
+      await this.refresh();
+    } catch (error) {
+      this.errorMessage = error.body?.message || error.message;
+    } finally {
+      this.loading = false;
+    }
+  }
+
+  async reloadReports() {
+    if (!this.filesBusy) await this.updateFiles();
+  }
+
+  async saveReportFile() {
+    if (!this.filesBusy) await this.updateFiles('save');
+  }
+
+  async removeReportFile(event) {
+    const documentId = event.currentTarget.dataset.document;
+    const file = this.reports.find(row => row.documentId === documentId);
+    if (!file?.canDelete || this.filesBusy) return;
+    const approved = await LightningConfirm.open({
+      label: 'Delete saved Excel file?', theme: 'error',
+      message: 'Remove ' + file.title + '.xlsx from Salesforce Files for everyone? Ledger entries and downloaded copies will not change.'
+    });
+    if (approved && !this.filesBusy) await this.updateFiles('delete', documentId);
+  }
+
+  async updateFiles(action, documentId) {
+    this.filesBusy = true;
+    this.fileStatus = '';
+    try {
+      if (action === 'save') {
+        await saveNow();
+        this.fileStatus = 'Excel report saved to Salesforce Files.';
+      } else if (action === 'delete') {
+        await deleteReport({ documentId });
+        this.fileStatus = 'Report file deleted.';
+      }
+      this.reports = await savedReports();
+      if (!this.reports.length && !this.fileStatus) this.fileStatus = 'No saved reports yet.';
+    } catch (error) {
+      this.fileStatus += ' ' + (error.body?.message || error.message);
+    } finally {
+      this.filesBusy = false;
+    }
+  }
+
+  openSavedReport(event) {
+    this[NavigationMixin.Navigate]({
+      type: 'standard__namedPage',
+      attributes: { pageName: 'filePreview' },
+      state: { selectedRecordId: event.currentTarget.dataset.document }
+    });
+  }
+
   handleTabActive(event) {
     const activeTab = event.target.value;
     if (this.activeTab && this.activeTab !== activeTab) {
       this.closeCustomer();
     }
     this.activeTab = activeTab;
+    if (activeTab === 'internal') this.reloadReports();
   }
 
   openBorrower() {

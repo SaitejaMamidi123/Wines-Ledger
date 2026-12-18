@@ -254,8 +254,7 @@ public without sharing class KhataReportEmail implements Schedulable {
         return cell(detail, reduced ? 3 : 2);
     }
 
-    @TestVisible
-    private static Blob workbook(List<KhataController.ReportCustomer> customers, String exported) {
+    public static Blob workbook(List<KhataController.ReportCustomer> customers, String exported) {
         Decimal total = 0;
         Integer longest = 0;
         List<String> rows = new List<String>();

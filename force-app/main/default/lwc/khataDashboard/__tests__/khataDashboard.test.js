@@ -1,3 +1,9 @@
+import mayDeleteEntries from '@salesforce/apex/KhataMaintenance.mayDeleteEntries';
+import deleteSettled from '@salesforce/apex/KhataMaintenance.deleteSettled';
+import saveNow from '@salesforce/apex/KhataMaintenance.saveNow';
+import savedReports from '@salesforce/apex/KhataMaintenance.savedReports';
+import deleteReport from '@salesforce/apex/KhataMaintenance.deleteReport';
+import LightningConfirm from 'lightning/confirm';
 import { createElement } from 'lwc';
 import KhataDashboard from 'c/khataDashboard';
 import getDashboard from '@salesforce/apex/KhataController.getDashboard';
@@ -72,6 +78,13 @@ const dashboardCustomer = (contactId, name, balance, overrides = {}) => ({
   ...overrides
 });
 
+jest.mock('@salesforce/apex/KhataMaintenance.mayDeleteEntries', () => ({ default: jest.fn() }), { virtual: true });
+jest.mock('@salesforce/apex/KhataMaintenance.deleteSettled', () => ({ default: jest.fn() }), { virtual: true });
+jest.mock('@salesforce/apex/KhataMaintenance.saveNow', () => ({ default: jest.fn() }), { virtual: true });
+jest.mock('@salesforce/apex/KhataMaintenance.savedReports', () => ({ default: jest.fn() }), { virtual: true });
+jest.mock('@salesforce/apex/KhataMaintenance.deleteReport', () => ({ default: jest.fn() }), { virtual: true });
+jest.mock('lightning/confirm', () => ({ open: jest.fn() }), { virtual: true });
+
 const dashboardResult = (balance = 0, borrowers) => ({
   senderName: 'Staff',
   upiId: null,
@@ -101,6 +114,9 @@ describe('khata dashboard actions', () => {
   let originalUserAgentDescriptor;
 
   beforeEach(() => {
+    mayDeleteEntries.mockResolvedValue(true);
+    savedReports.mockResolvedValue([]);
+    LightningConfirm.open.mockResolvedValue(false);
     originalShareDescriptor = Object.getOwnPropertyDescriptor(navigator, 'share');
     originalCanShareDescriptor = Object.getOwnPropertyDescriptor(
       navigator,
@@ -573,6 +589,44 @@ describe('khata dashboard actions', () => {
     expect(payload.text).toContain(label);
     expect(payload.text).toContain(amount);
     expect(payload.files[0].type).toBe('image/png');
+  });
+
+  it('confirms only the settled prefix and keeps newer debt', async () => {
+    getLedger.mockResolvedValueOnce([
+      { ...transaction('Credit Sale'), Id: '3', Amount__c: 45 },
+      { ...transaction('Payment'), Id: '2' },
+      { ...transaction('Credit Sale'), Id: '1' }
+    ]);
+    await prepareQr('Android', true, 45);
+    const buttons = element.shadowRoot.querySelectorAll('[data-payment]');
+    expect(buttons).toHaveLength(1);
+    buttons[0].click();
+    await flushPromises();
+    expect(deleteSettled).not.toHaveBeenCalled();
+    LightningConfirm.open.mockResolvedValueOnce(true);
+    deleteSettled.mockResolvedValueOnce(2);
+    buttons[0].click();
+    await flushPromises();
+    expect(deleteSettled).toHaveBeenCalledWith({
+      customer: 'a', payment: '2', expectedIds: ['1', '2'], expectedBalance: 45
+    });
+  });
+
+  it('saves a report and requires confirmation before removing its file', async () => {
+    await flushPromises();
+    const button = label => Array.from(element.shadowRoot.querySelectorAll('lightning-button'))
+      .find(item => item.label === label);
+    savedReports.mockResolvedValueOnce([{documentId:'file1',title:'Noon',canDelete:true}]);
+    button('Save report now').click();
+    await flushPromises();
+    expect(saveNow).toHaveBeenCalledTimes(1);
+    button('Delete file').click();
+    await flushPromises();
+    expect(deleteReport).not.toHaveBeenCalled();
+    LightningConfirm.open.mockResolvedValueOnce(true);
+    button('Delete file').click();
+    await flushPromises();
+    expect(deleteReport).toHaveBeenCalledWith({documentId:'file1'});
   });
 
   it('retains Copy QR on iPhone', async () => {

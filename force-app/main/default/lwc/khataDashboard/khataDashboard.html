@@ -304,6 +304,22 @@
                 </template>
               </template>
             </section>
+            <section class="internal-settings" aria-label="Saved reports">
+              <h2>Saved reports</h2>
+              <p class="hint">Excel snapshots are saved daily at 12 noon IST in Salesforce Files. Open a file to download it on your phone. Only the owner can delete it here.</p>
+              <lightning-button variant="brand" label="Save report now" onclick={saveReportFile} disabled={filesBusy}></lightning-button>
+              <lightning-button label="Refresh files" onclick={reloadReports} disabled={filesBusy}></lightning-button>
+              <p role="status">{fileStatus}</p>
+              <template for:each={reports} for:item="file">
+                <div key={file.documentId} class="slds-m-top_small">
+                  <button type="button" class="slds-button slds-text-link" data-document={file.documentId} onclick={openSavedReport}>{file.title}.xlsx</button>
+                  <template if:true={file.canDelete}>
+                    <lightning-button variant="destructive-text" label="Delete file" data-document={file.documentId} onclick={removeReportFile} disabled={filesBusy}></lightning-button>
+                  </template>
+                </div>
+              </template>
+              <p class="hint">Latest 100 files shown. Older copies remain in Salesforce Files.</p>
+            </section>
             <section class="internal-settings" aria-label="UPI payment settings">
               <h2>UPI ID setting</h2>
               <p class="hint">Used to generate the payment QR and payment messages.</p>
@@ -501,6 +517,10 @@
                       ></lightning-formatted-number>
                     </strong>
                   </div>
+                  <template if:true={entry.canClean}>
+                    <lightning-button label="Delete settled entries through this payment" variant="destructive-text"
+                      data-payment={entry.Id} disabled={loading} onclick={clearSettled}></lightning-button>
+                  </template>
                   <template if:true={entry.Description__c}>
                     <p class="transaction-description">{entry.Description__c}</p>
                   </template>
