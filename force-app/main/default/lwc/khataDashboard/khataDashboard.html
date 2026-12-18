@@ -392,7 +392,7 @@
             </div>
           </div>
 
-          <template if:true={hasPositiveBalance}>
+          <template if:true={canShareUpdate}>
             <label>Message language
               <select class="slds-select" onchange={changeMessageLanguage}>
                 <option value="en">English</option>
@@ -422,9 +422,9 @@
             <template if:true={hasValidPhoneNumber}>
               <a class="slds-button slds-button_neutral call-button" href={callUri}>Call</a>
             </template>
-            <template if:true={hasPositiveBalance}>
+            <template if:true={canShareUpdate}>
               <lightning-button label="Share" disabled={ledgerLoading} onclick={shareWithDevice}></lightning-button>
-              <template if:true={data.upiId}>
+              <template if:true={includePaymentQr}>
                 <template lwc:if={isAndroid}>
                   <lightning-button label="Share QR" onclick={shareQr}></lightning-button>
                 </template>

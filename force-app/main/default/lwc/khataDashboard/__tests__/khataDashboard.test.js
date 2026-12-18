@@ -443,7 +443,7 @@ describe('khata dashboard actions', () => {
     ).not.toBeNull();
   });
 
-  async function prepareQr(platform, supported) {
+  async function prepareQr(platform, supported, balance = 250) {
     document.body.removeChild(element);
     const share = jest.fn().mockResolvedValue();
     Object.defineProperty(navigator, 'userAgent', { configurable: true, value: platform });
@@ -452,7 +452,7 @@ describe('khata dashboard actions', () => {
     jest.spyOn(HTMLCanvasElement.prototype, 'getContext').mockReturnValue({ fillRect: jest.fn() });
     jest.spyOn(HTMLCanvasElement.prototype, 'toDataURL').mockReturnValue('data:image/png;base64,iVBORw==');
     getDashboard.mockResolvedValue({
-      ...dashboardResult(250, [dashboardCustomer('a', 'Customer A', 250, { mobile: '9876543210' })]),
+      ...dashboardResult(balance, [dashboardCustomer('a', 'Customer A', balance, { mobile: '9876543210' })]),
       upiId: 'shop@upi'
     });
     element = createElement('c-khata-dashboard', { is: KhataDashboard });
@@ -527,11 +527,52 @@ describe('khata dashboard actions', () => {
     expect(share).not.toHaveBeenCalled();
     expect(element.shadowRoot.querySelector('[data-preview-link]').value).toContain('lang=te');
     const draft = element.shadowRoot.querySelector('[data-share-panel]').textContent;
-    expect(draft).toContain('తాజా అరువు');
-    expect(draft).toContain('చెల్లింపు వివరాలు');
-    expect(draft).toContain('మునుపటి బాకీ: ₹200.00');
-    expect(draft).toContain('అరువు తర్వాత మొత్తం బాకీ: ₹300.00');
-    expect(draft).toContain('ప్రస్తుత బాకీ: ₹250.00');
+    expect(draft).toContain('మీ చెల్లింపు అందింది');
+    expect(draft).toContain('మునుపటి బాకీ: ₹300.00');
+    expect(draft).toContain('ఇంకా చెల్లించవలసిన బాకీ: ₹250.00');
+    expect(draft).not.toContain('తాజా క్రెడిట్');
+    expect(draft).not.toContain('ఇప్పటికే చెల్లించి');
+  });
+
+  const transaction = (type, direction) => ({
+    Id: 'entry', Entry_Type__c: type, Adjustment_Direction__c: direction,
+    Amount__c: 100, Transaction_Date__c: '2026-12-18',
+    CreatedDate: '2026-12-18', LastModifiedDate: '2026-12-18',
+    CreatedBy: { Name: 'Staff' }, LastModifiedBy: { Name: 'Staff' }
+  });
+
+  it.each(['Android', 'iPhone'])('shares a text-only receipt on %s when paid in full', async platform => {
+    getLedger.mockResolvedValueOnce([transaction('Payment')]);
+    const { button, share } = await prepareQr(platform, true, 0);
+    expect(button('Share on WhatsApp')).toBeDefined();
+    expect(button('Add payment')).toBeUndefined();
+    expect(button('Share QR')).toBeUndefined();
+    expect(button('Copy QR')).toBeUndefined();
+    button('Share').click();
+    await flushPromises();
+    const payload = share.mock.calls[0][0];
+    expect(payload.text).toContain('Payment received');
+    expect(payload.text).toContain('Previous balance: ₹100.00');
+    expect(payload.text).toContain('Nothing is due');
+    expect(payload.text).not.toMatch(/shop@upi|QR code|already paid/);
+    expect(payload.files).toBeUndefined();
+  });
+
+  it.each([
+    ['Credit Sale', null, 'Latest credit', 'Previous balance: ₹150.00'],
+    ['Payment', null, 'Payment received', 'Remaining balance: ₹250.00'],
+    ['Adjustment', 'Decrease', 'correction – decrease', 'Previous balance: ₹350.00'],
+    ['Adjustment', 'Increase', 'correction – increase', 'Previous balance: ₹150.00'],
+    ['Opening Balance', null, 'Opening balance', 'Total amount due: ₹250.00']
+  ])('shares the latest %s (%s) with the correct balance', async (type, direction, label, amount) => {
+    getLedger.mockResolvedValueOnce([transaction(type, direction)]);
+    const { button, share } = await prepareQr('Android', true);
+    button('Share').click();
+    await flushPromises();
+    const payload = share.mock.calls[0][0];
+    expect(payload.text).toContain(label);
+    expect(payload.text).toContain(amount);
+    expect(payload.files[0].type).toBe('image/png');
   });
 
   it('retains Copy QR on iPhone', async () => {

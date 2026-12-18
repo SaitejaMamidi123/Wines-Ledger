@@ -6,22 +6,39 @@ public with sharing class KhataShareController {
         return '₹' + String.valueOf(amount.setScale(2));
     }
 
-    private static String balanceDraft(KhataController.DashboardRow row, Khata_Entry__c sale, Decimal prior,
+    private static String balanceDraft(KhataController.DashboardRow row, Khata_Entry__c entry,
                                        KhataController.DashboardData data, Boolean te) {
         List<String> lines = new List<String>{
             te ? 'నమస్కారం ' + row.name + ' గారు,' : 'Hello ' + row.name + ',', '',
             te ? 'Nyavanandi Winesలో మీ ఖాతా వివరాలు:' : 'Here is your account update from Nyavanandi Wines:'
         };
-        if (sale != null) {
-            Decimal afterSale = prior + sale.Amount__c;
-            lines.add((te ? 'తాజా అరువు' : 'Latest credit') + ' (' + String.valueOf(sale.Transaction_Date__c) + '): ' + money(sale.Amount__c));
-            lines.add((te ? 'మునుపటి బాకీ: ' : 'Previous balance: ') + money(prior));
-            lines.add((te ? 'అరువు తర్వాత మొత్తం బాకీ: ' : 'Total due after credit: ') + money(afterSale));
-            if (row.balance != afterSale) {
-                lines.add((te ? 'ప్రస్తుత బాకీ: ' : 'Current total due: ') + money(row.balance));
-            }
+        String kind = entry?.Entry_Type__c;
+        Decimal total = row.balance;
+        Decimal value = entry?.Amount__c;
+        Decimal prior = entry == null ? total : total - KhataController.signedAmount(entry);
+        Boolean decrease = entry?.Adjustment_Direction__c == 'Decrease';
+        String dateLabel = ' (' + String.valueOf(entry?.Transaction_Date__c) + '): ';
+        if (kind == 'Payment') {
+          lines.add((te ? 'మీ చెల్లింపు అందింది' : 'Payment received') + dateLabel + money(value));
+        } else if (kind == 'Credit Sale') {
+          lines.add((te ? 'తాజా క్రెడిట్' : 'Latest credit') + dateLabel + money(value));
+        } else if (kind == 'Adjustment') {
+          String label = decrease
+            ? (te ? 'సవరణతో తగ్గిన బాకీ' : 'Balance correction – decrease')
+            : (te ? 'సవరణతో పెరిగిన బాకీ' : 'Balance correction – increase');
+          lines.add(label + dateLabel + money(value));
+        } else if (kind == 'Opening Balance') {
+          lines.add((te ? 'ప్రారంభ బాకీ' : 'Opening balance') + dateLabel + money(value));
+        }
+        if (kind == 'Payment' || kind == 'Credit Sale' || kind == 'Adjustment') {
+          lines.add((te ? 'మునుపటి బాకీ: ' : 'Previous balance: ') + money(prior));
+        }
+        if (total == 0) {
+          lines.add(te ? 'మీ బాకీ పూర్తిగా తీరింది. ప్రస్తుతం ఎలాంటి బాకీ లేదు.' : 'Your balance is now fully cleared. Nothing is due.');
+        } else if (kind == 'Payment') {
+          lines.add((te ? 'ఇంకా చెల్లించవలసిన బాకీ: ' : 'Remaining balance: ') + money(total));
         } else {
-            lines.add((te ? 'ప్రస్తుత బాకీ: ' : 'Current total due: ') + money(row.balance));
+          lines.add((te ? 'మొత్తం చెల్లించవలసిన బాకీ: ' : 'Total amount due: ') + money(total));
         }
         if (row.overdue > 0) lines.add((te ? 'ఇందులో గడువు దాటిన బాకీ: ' : 'Overdue portion of current balance: ') + money(row.overdue));
         lines.add((te ? 'తేదీ: ' : 'As of: ') + System.now().format('yyyy-MM-dd', 'Asia/Kolkata'));
@@ -31,22 +48,14 @@ public with sharing class KhataShareController {
             lines.add(data.upiId);
             lines.add('');
         }
-        lines.add(te ? 'ఇప్పటికే చెల్లించి ఉంటే, దయచేసి చెల్లింపు వివరాలు పంపండి. ఖాతాలో ఏదైనా తేడా ఉంటే మాకు తెలియజేయండి.' : 'If you have already paid, please share the payment reference so we can check our records. If anything looks incorrect, please let us know.');
+        if (kind == 'Payment' || kind == 'Adjustment') {
+            lines.add(te ? 'ఖాతాలో ఏదైనా తేడా ఉంటే దయచేసి మాకు తెలియజేయండి.' : 'Please let us know if anything looks incorrect.');
+        } else lines.add(te ? 'ఇప్పటికే చెల్లించి ఉంటే, దయచేసి చెల్లింపు వివరాలు పంపండి. ఖాతాలో ఏదైనా తేడా ఉంటే మాకు తెలియజేయండి.' : 'If you have already paid, please share the payment reference so we can check our records. If anything looks incorrect, please let us know.');
         lines.add('');
         lines.add(te ? 'ధన్యవాదాలు,' : 'Thank you,');
         lines.add(data.senderName);
         lines.add('Nyavanandi Wines');
         return String.join(lines, '\n');
-    }
-
-    private static Decimal signedAmount(Khata_Entry__c entry) {
-        if (
-            entry.Entry_Type__c == 'Payment' ||
-            (entry.Entry_Type__c == 'Adjustment' && entry.Adjustment_Direction__c == 'Decrease')
-        ) {
-            return -entry.Amount__c;
-        }
-        return entry.Amount__c;
     }
 
     public String getReportJson() {
@@ -79,20 +88,12 @@ public with sharing class KhataShareController {
             if (row.contactId != customer || row.balance <= 0) continue;
             upi = data.upiId;
             if (mode == 'balance') {
-                Decimal prior = row.balance;
-                Khata_Entry__c sale;
-                for (Khata_Entry__c entry : [
+                List<Khata_Entry__c> latest = [
                     SELECT Amount__c, Transaction_Date__c, Entry_Type__c, Adjustment_Direction__c
                     FROM Khata_Entry__c WHERE Borrower__c = :customer WITH USER_MODE
-                    ORDER BY CreatedDate DESC, Transaction_Date__c DESC, Id DESC
-                ]) {
-                    prior -= signedAmount(entry);
-                    if (entry.Entry_Type__c == 'Credit Sale') {
-                        sale = entry;
-                        break;
-                    }
-                }
-                draft = balanceDraft(row, sale, prior, data, params.get('lang') == 'te');
+                    ORDER BY CreatedDate DESC, Transaction_Date__c DESC, Id DESC LIMIT 1
+                ];
+                draft = balanceDraft(row, latest.isEmpty() ? null : latest[0], data, params.get('lang') == 'te');
             }
             return;
         }

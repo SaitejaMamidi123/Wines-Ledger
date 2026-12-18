@@ -422,7 +422,7 @@ export default class KhataDashboard extends NavigationMixin(LightningElement) {
   }
 
   get canShare() {
-    return this.hasPositiveBalance && this.hasValidPhoneNumber;
+    return this.canShareUpdate && this.hasValidPhoneNumber;
   }
 
   get normalizedPhoneDigits() {
@@ -974,6 +974,23 @@ export default class KhataDashboard extends NavigationMixin(LightningElement) {
     this.showQrFallback = false;
   }
 
+  get latestEntry() {
+    // Match the browser preview: posting time first, even for backdated entries.
+    return [...this.ledger].sort((a, b) =>
+      String(b.CreatedDate).localeCompare(String(a.CreatedDate)) ||
+      String(b.Transaction_Date__c).localeCompare(String(a.Transaction_Date__c)) ||
+      (b.Id > a.Id ? 1 : b.Id < a.Id ? -1 : 0))[0];
+  }
+
+  get canShareUpdate() {
+    return this.hasPositiveBalance || (this.selectedBorrower?.balance === 0 &&
+      ['Payment', 'Adjustment'].includes(this.latestEntry?.Entry_Type__c));
+  }
+
+  get includePaymentQr() {
+    return this.hasPositiveBalance && Boolean(this.data.upiId);
+  }
+
   get balanceMessage() {
     const row = this.selectedBorrower;
     const te = this.messageLanguage === 'te';
@@ -982,36 +999,45 @@ export default class KhataDashboard extends NavigationMixin(LightningElement) {
     const cents = amount => Math.round(Number(amount) * 100);
     const money = value => '₹' + (value / 100).toFixed(2);
     const total = cents(row.balance);
-    let after = total;
-    let saleFound = false;
-    // Walk backwards from today's balance, undoing only entries posted after the sale.
-    const entries = [...this.ledger].sort((a, b) =>
-      String(b.CreatedDate).localeCompare(String(a.CreatedDate)) ||
-      String(b.Transaction_Date__c).localeCompare(String(a.Transaction_Date__c)) ||
-      (b.Id > a.Id ? 1 : b.Id < a.Id ? -1 : 0));
-    for (const entry of entries) {
-      const value = cents(entry.Amount__c);
-      if (entry.Entry_Type__c === 'Credit Sale') {
-        saleFound = true;
-        lines.push((te ? 'తాజా అరువు' : 'Latest credit') + ' (' + entry.Transaction_Date__c + '): ' + money(value));
-        lines.push((te ? 'మునుపటి బాకీ: ' : 'Previous balance: ') + money(after - value));
-        lines.push((te ? 'అరువు తర్వాత మొత్తం బాకీ: ' : 'Total due after credit: ') + money(after));
-        break;
-      }
-      const reduction = entry.Entry_Type__c === 'Payment' ||
-        (entry.Entry_Type__c === 'Adjustment' && entry.Adjustment_Direction__c === 'Decrease');
-      after += reduction ? value : -value;
+    const entry = this.latestEntry;
+    const kind = entry?.Entry_Type__c;
+    const value = cents(entry?.Amount__c || 0);
+    const dateLabel = entry ? ' (' + entry.Transaction_Date__c + '): ' : '';
+    const decrease = kind === 'Payment' || (kind === 'Adjustment' && entry.Adjustment_Direction__c === 'Decrease');
+    const prior = decrease ? total + value : total - value;
+    if (kind === 'Payment') {
+      lines.push((te ? 'మీ చెల్లింపు అందింది' : 'Payment received') + dateLabel + money(value));
+    } else if (kind === 'Credit Sale') {
+      lines.push((te ? 'తాజా క్రెడిట్' : 'Latest credit') + dateLabel + money(value));
+    } else if (kind === 'Adjustment') {
+      const label = decrease
+        ? (te ? 'సవరణతో తగ్గిన బాకీ' : 'Balance correction – decrease')
+        : (te ? 'సవరణతో పెరిగిన బాకీ' : 'Balance correction – increase');
+      lines.push(label + dateLabel + money(value));
+    } else if (kind === 'Opening Balance') {
+      lines.push((te ? 'ప్రారంభ బాకీ' : 'Opening balance') + dateLabel + money(value));
     }
-    if (!saleFound || after !== total) lines.push((te ? 'ప్రస్తుత బాకీ: ' : 'Current total due: ') + money(total));
-    if (row.overdue > 0) lines.push((te ? 'ఇందులో గడువు దాటిన బాకీ: ' : 'Overdue portion of current balance: ') + money(cents(row.overdue)));
+    if (kind === 'Payment' || kind === 'Credit Sale' || kind === 'Adjustment') {
+      lines.push((te ? 'మునుపటి బాకీ: ' : 'Previous balance: ') + money(prior));
+    }
+    if (total === 0) {
+      lines.push(te ? 'మీ బాకీ పూర్తిగా తీరింది. ప్రస్తుతం ఎలాంటి బాకీ లేదు.' : 'Your balance is now fully cleared. Nothing is due.');
+    } else if (kind === 'Payment') {
+      lines.push((te ? 'ఇంకా చెల్లించవలసిన బాకీ: ' : 'Remaining balance: ') + money(total));
+    } else {
+      lines.push((te ? 'మొత్తం చెల్లించవలసిన బాకీ: ' : 'Total amount due: ') + money(total));
+    }
+    if (total > 0 && row.overdue > 0) lines.push((te ? 'ఇందులో గడువు దాటిన బాకీ: ' : 'Overdue portion of current balance: ') + money(cents(row.overdue)));
     lines.push((te ? 'తేదీ: ' : 'As of: ') + new Date(Date.now() + 330 * 60000).toISOString().slice(0, 10));
     lines.push('');
-    if (this.data.upiId) {
+    if (this.includePaymentQr) {
       lines.push(te ? 'చెల్లించడానికి మా QR కోడ్ స్కాన్ చేయండి లేదా ఈ UPI ID వాడండి:' : 'To pay, scan our QR code or use this UPI ID:');
       lines.push(this.data.upiId);
       lines.push('');
     }
-    lines.push(te ? 'ఇప్పటికే చెల్లించి ఉంటే, దయచేసి చెల్లింపు వివరాలు పంపండి. ఖాతాలో ఏదైనా తేడా ఉంటే మాకు తెలియజేయండి.' : 'If you have already paid, please share the payment reference so we can check our records. If anything looks incorrect, please let us know.');
+    if (kind === 'Payment' || kind === 'Adjustment') {
+      lines.push(te ? 'ఖాతాలో ఏదైనా తేడా ఉంటే దయచేసి మాకు తెలియజేయండి.' : 'Please let us know if anything looks incorrect.');
+    } else lines.push(te ? 'ఇప్పటికే చెల్లించి ఉంటే, దయచేసి చెల్లింపు వివరాలు పంపండి. ఖాతాలో ఏదైనా తేడా ఉంటే మాకు తెలియజేయండి.' : 'If you have already paid, please share the payment reference so we can check our records. If anything looks incorrect, please let us know.');
     lines.push('', te ? 'ధన్యవాదాలు,' : 'Thank you,', this.data.senderName, 'Nyavanandi Wines');
     return lines.join('\n');
   }
@@ -1099,7 +1125,7 @@ export default class KhataDashboard extends NavigationMixin(LightningElement) {
   }
 
   async shareWithDevice() {
-    if (this.isAndroid && this.data.upiId) {
+    if (this.isAndroid && this.includePaymentQr) {
       return this.shareAndroidQr(true);
     }
     this.errorMessage = '';
@@ -1107,12 +1133,12 @@ export default class KhataDashboard extends NavigationMixin(LightningElement) {
     if (typeof navigator.share !== 'function') {
       this.openWhatsAppShare();
       this.successMessage =
-        'WhatsApp opened with the balance message. Copy the QR first if you want to send it too.';
+        'Opening WhatsApp with your message.';
       return;
     }
     try {
       const payload = { text: this.balanceMessage };
-      if (this.data.upiId) {
+      if (this.includePaymentQr) {
         if (typeof navigator.canShare === 'function' && typeof File === 'function') {
           const bytes = Uint8Array.from(atob(this.qrImage.split(',')[1]), (char) =>
             char.charCodeAt(0)
@@ -1130,7 +1156,7 @@ export default class KhataDashboard extends NavigationMixin(LightningElement) {
       if (error.name !== 'AbortError') {
         this.openWhatsAppShare();
         this.successMessage =
-          'WhatsApp opened with the balance message. Copy the QR first if you want to send it too.';
+          'Opening WhatsApp with your message.';
       }
     }
   }
@@ -1166,11 +1192,11 @@ export default class KhataDashboard extends NavigationMixin(LightningElement) {
       return;
     }
 
-    if (this.isAndroid) {
+    if (this.isAndroid || !this.hasPositiveBalance) {
       this.openWhatsAppShare();
       return;
     }
-    if (this.data.upiId) {
+    if (this.includePaymentQr) {
       try {
         await this.copyQrToClipboard();
       } catch {
