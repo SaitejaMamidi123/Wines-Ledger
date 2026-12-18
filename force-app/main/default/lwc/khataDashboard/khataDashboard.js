@@ -977,7 +977,8 @@ export default class KhataDashboard extends NavigationMixin(LightningElement) {
   get balanceMessage() {
     const row = this.selectedBorrower;
     const te = this.messageLanguage === 'te';
-    const lines = [te ? 'నమస్కారం ' + row.name + ' గారు,' : 'Hello ' + row.name + ',', ''];
+    const lines = [te ? 'నమస్కారం ' + row.name + ' గారు,' : 'Hello ' + row.name + ',', '',
+      te ? 'Nyavanandi Winesలో మీ ఖాతా వివరాలు:' : 'Here is your account update from Nyavanandi Wines:'];
     const cents = amount => Math.round(Number(amount) * 100);
     const money = value => '₹' + (value / 100).toFixed(2);
     const total = cents(row.balance);
@@ -1004,7 +1005,13 @@ export default class KhataDashboard extends NavigationMixin(LightningElement) {
     if (!saleFound || after !== total) lines.push((te ? 'ప్రస్తుత బాకీ: ' : 'Current total due: ') + money(total));
     if (row.overdue > 0) lines.push((te ? 'ఇందులో గడువు దాటిన బాకీ: ' : 'Overdue portion of current balance: ') + money(cents(row.overdue)));
     lines.push((te ? 'తేదీ: ' : 'As of: ') + new Date(Date.now() + 330 * 60000).toISOString().slice(0, 10));
-    if (this.data.upiId) lines.push('UPI ID: ' + this.data.upiId);
+    lines.push('');
+    if (this.data.upiId) {
+      lines.push(te ? 'చెల్లించడానికి మా QR కోడ్ స్కాన్ చేయండి లేదా ఈ UPI ID వాడండి:' : 'To pay, scan our QR code or use this UPI ID:');
+      lines.push(this.data.upiId);
+      lines.push('');
+    }
+    lines.push(te ? 'ఇప్పటికే చెల్లించి ఉంటే, దయచేసి చెల్లింపు వివరాలు పంపండి. ఖాతాలో ఏదైనా తేడా ఉంటే మాకు తెలియజేయండి.' : 'If you have already paid, please share the payment reference so we can check our records. If anything looks incorrect, please let us know.');
     lines.push('', te ? 'ధన్యవాదాలు,' : 'Thank you,', this.data.senderName, 'Nyavanandi Wines');
     return lines.join('\n');
   }

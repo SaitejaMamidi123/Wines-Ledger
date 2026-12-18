@@ -9,7 +9,8 @@ public with sharing class KhataShareController {
     private static String balanceDraft(KhataController.DashboardRow row, Khata_Entry__c sale, Decimal prior,
                                        KhataController.DashboardData data, Boolean te) {
         List<String> lines = new List<String>{
-            te ? 'నమస్కారం ' + row.name + ' గారు,' : 'Hello ' + row.name + ',', ''
+            te ? 'నమస్కారం ' + row.name + ' గారు,' : 'Hello ' + row.name + ',', '',
+            te ? 'Nyavanandi Winesలో మీ ఖాతా వివరాలు:' : 'Here is your account update from Nyavanandi Wines:'
         };
         if (sale != null) {
             Decimal afterSale = prior + sale.Amount__c;
@@ -24,7 +25,13 @@ public with sharing class KhataShareController {
         }
         if (row.overdue > 0) lines.add((te ? 'ఇందులో గడువు దాటిన బాకీ: ' : 'Overdue portion of current balance: ') + money(row.overdue));
         lines.add((te ? 'తేదీ: ' : 'As of: ') + System.now().format('yyyy-MM-dd', 'Asia/Kolkata'));
-        if (String.isNotBlank(data.upiId)) lines.add('UPI ID: ' + data.upiId);
+        lines.add('');
+        if (String.isNotBlank(data.upiId)) {
+            lines.add(te ? 'చెల్లించడానికి మా QR కోడ్ స్కాన్ చేయండి లేదా ఈ UPI ID వాడండి:' : 'To pay, scan our QR code or use this UPI ID:');
+            lines.add(data.upiId);
+            lines.add('');
+        }
+        lines.add(te ? 'ఇప్పటికే చెల్లించి ఉంటే, దయచేసి చెల్లింపు వివరాలు పంపండి. ఖాతాలో ఏదైనా తేడా ఉంటే మాకు తెలియజేయండి.' : 'If you have already paid, please share the payment reference so we can check our records. If anything looks incorrect, please let us know.');
         lines.add('');
         lines.add(te ? 'ధన్యవాదాలు,' : 'Thank you,');
         lines.add(data.senderName);

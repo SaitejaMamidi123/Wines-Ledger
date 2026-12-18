@@ -32,9 +32,9 @@ Assign the `Nyavanandi Wines Staff` permission set to staff users in each org, a
 
 ## Staff report email
 
-Internal → Send report now sends a fresh Excel snapshot to each active staff permission-set assignee, including the sender. The scheduled report uses the same live ledger (including activity after midnight). Neither path creates a Salesforce File. The attachment contains sensitive customer information.
+Internal → Send report now sends a fresh Excel snapshot in one email with the distinct addresses of all active staff permission-set assignees visible in To, including the sender. Each address counts against the daily Salesforce single-email recipient limit. The manual email summarizes today so far in India. The nightly summary covers the previous IST business date, using transaction dates for sales and collections and creation time for new customers. Staff totals are attributed to the user who entered each transaction. Both attach the current live ledger, including any activity after midnight. Neither path creates a Salesforce File. The attachment contains sensitive customer information.
 
-Wines scheduled job: Khata Staff Excel Report - 1 AM IST. The Los Angeles scheduling account uses `0 30 11,12 * * ?` for standard/daylight time. Only the 19:30 UTC window sends. Keep the scheduling user assigned to the staff permission set. Deploying metadata alone does not schedule a new org.
+Wines scheduled job: Khata Staff Excel Report - 1 AM IST. The Los Angeles scheduling account uses `0 30 11,12 * * ?` for standard/daylight time. Only the 19:30 UTC window enqueues delivery. Check Apex Jobs for the nightly queueable outcome. A completed job means Salesforce accepted submission, not that Gmail placed it in the inbox. Keep the scheduling user assigned to the staff permission set. Deploying metadata alone does not schedule a new org.
 
 ## Deploy to the development org
 

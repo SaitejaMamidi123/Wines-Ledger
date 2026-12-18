@@ -476,6 +476,8 @@ describe('khata dashboard actions', () => {
     await flushPromises();
     expect(share).toHaveBeenCalledTimes(2);
     expect(share.mock.calls[0][0].text).toContain('Customer A');
+    expect(share.mock.calls[0][0].text).toContain('payment reference');
+    expect(share.mock.calls[0][0].text).toContain('shop@upi');
     expect(share.mock.calls[1][0].text).toBeUndefined();
     for (const [payload] of share.mock.calls) {
       expect(payload.files[0].type).toBe('image/png');
@@ -526,6 +528,7 @@ describe('khata dashboard actions', () => {
     expect(element.shadowRoot.querySelector('[data-preview-link]').value).toContain('lang=te');
     const draft = element.shadowRoot.querySelector('[data-share-panel]').textContent;
     expect(draft).toContain('తాజా అరువు');
+    expect(draft).toContain('చెల్లింపు వివరాలు');
     expect(draft).toContain('మునుపటి బాకీ: ₹200.00');
     expect(draft).toContain('అరువు తర్వాత మొత్తం బాకీ: ₹300.00');
     expect(draft).toContain('ప్రస్తుత బాకీ: ₹250.00');

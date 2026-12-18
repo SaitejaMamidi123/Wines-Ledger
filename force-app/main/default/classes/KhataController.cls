@@ -91,7 +91,7 @@ public with sharing class KhataController {
         @AuraEnabled public List<ReportEntry> entries = new List<ReportEntry>();
     }
 
-    private static Decimal signedAmount(Khata_Entry__c entry) {
+    public static Decimal signedAmount(Khata_Entry__c entry) {
         if (
             entry.Entry_Type__c == 'Payment' ||
             (entry.Entry_Type__c == 'Adjustment' && entry.Adjustment_Direction__c == 'Decrease')
@@ -169,7 +169,7 @@ public with sharing class KhataController {
             (entry.Entry_Type__c == 'Adjustment' && entry.Adjustment_Direction__c == 'Decrease');
     }
 
-    private static Map<Id, Decimal> calculateRemainingByEntry(List<Khata_Entry__c> entries) {
+    public static Map<Id, Decimal> calculateRemainingByEntry(List<Khata_Entry__c> entries) {
         List<Khata_Entry__c> balanceIncreases = new List<Khata_Entry__c>();
         Map<Id, Decimal> remainingByEntry = new Map<Id, Decimal>();
         Decimal unappliedDecreases = 0;
