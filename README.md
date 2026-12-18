@@ -36,7 +36,7 @@ Internal → Saved reports lists the latest 100 visible Excel snapshots. Save re
 
 Wines schedules KhataMaintenance as Khata Excel Files - 12 PM IST (Los Angeles cron: 0 30 22,23 * * ?). The noon IST guard selects one run across daylight saving changes. Keep the scheduling account active and assigned to staff. Recreate this job separately from the email job after deploying in another org.
 
-Staff with ledger delete permissions can confirm deletion through a payment at zero running balance. Ordering is transaction date, creation time, then record ID. The server locks and rechecks the entry IDs, balance and retained payment links before ordinary Salesforce deletion. Save a snapshot first: future summaries and reports exclude deleted entries. Existing files and emails do not change.
+Active Khata staff can confirm deletion through a payment at exactly zero running balance without general ledger delete permission. Only the validated prefix can be deleted by this action. Ordering is transaction date, creation time, then record ID. The server locks and rechecks the entry IDs, balance and retained payment links before ordinary Salesforce deletion. Save a snapshot first: future summaries and reports exclude deleted entries. Existing files and emails do not change.
 
 ## Staff report email
 

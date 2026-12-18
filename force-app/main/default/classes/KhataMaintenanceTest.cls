@@ -6,7 +6,7 @@ private class KhataMaintenanceTest {
         if ([SELECT count() FROM PermissionSetAssignment WHERE AssigneeId=:current AND PermissionSetId=:permission] == 0)
             insert new PermissionSetAssignment(AssigneeId=current, PermissionSetId=permission);
         User viewer = new User(Alias='viewtest', LastName='Viewer', Email='test@example.com',
-            Username='viewer.'+System.now().getTime()+'@example.com', ProfileId=UserInfo.getProfileId(),
+            Username='viewer.'+System.now().getTime()+'@example.com', ProfileId=[SELECT Id FROM Profile WHERE Name='Standard Platform User' LIMIT 1].Id,
             TimeZoneSidKey='Asia/Kolkata', LocaleSidKey='en_US', LanguageLocaleKey='en_US', EmailEncodingKey='UTF-8');
         insert viewer;
         insert new PermissionSetAssignment(AssigneeId=viewer.Id, PermissionSetId=permission);
@@ -46,6 +46,40 @@ private class KhataMaintenanceTest {
         System.assertEquals(1,remaining.size());
         System.assertEquals(newer,remaining[0].Id);
         System.assertEquals(45,remaining[0].Amount__c);
+    }
+
+    @IsTest static void staffCanOnlyClearSettledHistory() {
+        User staff = [SELECT Id FROM User WHERE Alias='viewtest' LIMIT 1];
+        Contact customer = new Contact(LastName='Staff settlement',Khata_Customer__c=true);
+        insert customer;
+        Id credit = post(customer.Id,'Credit Sale',100,-4);
+        Id partial = post(customer.Id,'Payment',30,-3);
+        Id settlement = post(customer.Id,'Payment',70,-2);
+        Id newer = post(customer.Id,'Credit Sale',80,-1);
+        System.runAs(staff) {
+            System.assert(!Khata_Entry__c.SObjectType.getDescribe().isDeletable());
+            System.assert(KhataMaintenance.mayDeleteEntries());
+            try {
+                KhataMaintenance.deleteSettled(customer.Id,partial,new List<Id>{credit,partial},80);
+                System.assert(false,'Partial payment must not allow cleanup');
+            } catch (AuraHandledException expected) {}
+            System.assertEquals(3,KhataMaintenance.deleteSettled(customer.Id,settlement,
+                new List<Id>{credit,partial,settlement},80));
+            System.assertEquals(newer,KhataController.getLedger(customer.Id)[0].Id);
+            System.assert(!Khata_Entry__c.SObjectType.getDescribe().isDeletable());
+        }
+    }
+
+    @IsTest static void nonStaffCannotClear() {
+        User staff = [SELECT Id FROM User WHERE Alias='viewtest' LIMIT 1];
+        delete [SELECT Id FROM PermissionSetAssignment WHERE AssigneeId=:staff.Id
+                AND PermissionSet.Name='Village_Shop_Khata_Staff'];
+        System.runAs(staff) {
+            try {
+                KhataMaintenance.mayDeleteEntries();
+                System.assert(false,'Non-staff must be blocked');
+            } catch (AuraHandledException expected) {}
+        }
     }
 
     @IsTest static void retainedLinkBlocksDeletion() {

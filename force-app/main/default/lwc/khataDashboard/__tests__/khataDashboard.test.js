@@ -594,21 +594,23 @@ describe('khata dashboard actions', () => {
   it('confirms only the settled prefix and keeps newer debt', async () => {
     getLedger.mockResolvedValueOnce([
       { ...transaction('Credit Sale'), Id: '3', Amount__c: 45 },
-      { ...transaction('Payment'), Id: '2' },
+      { ...transaction('Payment'), Id: '2', Amount__c: 70 },
+      { ...transaction('Payment'), Id: '15', Amount__c: 30 },
       { ...transaction('Credit Sale'), Id: '1' }
     ]);
     await prepareQr('Android', true, 45);
     const buttons = element.shadowRoot.querySelectorAll('[data-payment]');
     expect(buttons).toHaveLength(1);
+    expect(buttons[0].dataset.payment).toBe('2');
     buttons[0].click();
     await flushPromises();
     expect(deleteSettled).not.toHaveBeenCalled();
     LightningConfirm.open.mockResolvedValueOnce(true);
-    deleteSettled.mockResolvedValueOnce(2);
+    deleteSettled.mockResolvedValueOnce(3);
     buttons[0].click();
     await flushPromises();
     expect(deleteSettled).toHaveBeenCalledWith({
-      customer: 'a', payment: '2', expectedIds: ['1', '2'], expectedBalance: 45
+      customer: 'a', payment: '2', expectedIds: ['1', '15', '2'], expectedBalance: 45
     });
   });
 

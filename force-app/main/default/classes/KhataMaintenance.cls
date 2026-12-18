@@ -17,13 +17,13 @@ public with sharing class KhataMaintenance implements Schedulable {
     @AuraEnabled
     public static Boolean mayDeleteEntries() {
         staff();
-        return Khata_Entry__c.SObjectType.getDescribe().isDeletable();
+        return Khata_Entry__c.SObjectType.getDescribe().isAccessible();
     }
 
     @AuraEnabled
     public static Integer deleteSettled(Id customer, Id payment, List<Id> expectedIds, Decimal expectedBalance) {
         if (!mayDeleteEntries() || customer == null || payment == null || expectedIds == null)
-            throw new AuraHandledException('Ledger delete permission and a settlement are required.');
+            throw new AuraHandledException('Staff ledger access and a settlement are required.');
         List<Contact> locked = [SELECT Id FROM Contact WHERE Id = :customer AND Khata_Customer__c = true
                                 WITH USER_MODE FOR UPDATE];
         if (locked.isEmpty()) throw new AuraHandledException('Customer not available.');
@@ -52,10 +52,20 @@ public with sharing class KhataMaintenance implements Schedulable {
         if (!settled || balance != expectedBalance || lockedEntries.size() != entries.size() ||
             ids.size() != expectedIds.size() || !ids.equals(new Set<Id>(expectedIds)))
             throw new AuraHandledException('Ledger changed. Refresh and review before deleting.');
-        if ([SELECT count() FROM Khata_Entry__c WHERE Applied_To_Entry__c IN :ids AND Id NOT IN :ids WITH USER_MODE] > 0)
-            throw new AuraHandledException('A retained payment references an older purchase. Nothing was deleted.');
-        delete as user removeRows;
+        new SettledCleanup().removeVerified(customer, entries.size(), ids, removeRows);
         return ids.size();
+    }
+
+    // Only the server-selected zero-balance prefix may bypass ordinary delete permissions.
+    // Recheck scope without sharing so hidden rows cannot make a partial ledger look settled.
+    private without sharing class SettledCleanup {
+        public void removeVerified(Id customer, Integer visibleCount, Set<Id> ids, List<Khata_Entry__c> rows) {
+            if ([SELECT count() FROM Khata_Entry__c WHERE Borrower__c = :customer WITH SYSTEM_MODE] != visibleCount)
+                throw new AuraHandledException('The full ledger is required. Nothing was deleted.');
+            if ([SELECT count() FROM Khata_Entry__c WHERE Applied_To_Entry__c IN :ids AND Id NOT IN :ids WITH SYSTEM_MODE] > 0)
+                throw new AuraHandledException('A retained payment references an older purchase. Nothing was deleted.');
+            delete as system rows;
+        }
     }
 
     public void execute(SchedulableContext context) {
